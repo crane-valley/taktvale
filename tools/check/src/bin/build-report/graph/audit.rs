@@ -242,6 +242,7 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
         }
     }
     if let Some(staged) = &c.isolated_inputs {
+        isolate::supported(dir)?;
         for path in staged.keys() {
             if !c.inputs.contains_key(path) {
                 forbidden.insert(format!("isolation input {path}"));

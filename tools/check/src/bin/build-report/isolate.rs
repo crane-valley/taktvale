@@ -2,7 +2,7 @@
 //! The trusted checkout supplies all sources. No external report selects files.
 use super::*;
 
-fn supported(dir: &str) -> Result<()> {
+pub(super) fn supported(dir: &str) -> Result<()> {
     ensure!(
         matches!(dir, "action/settlement" | "action/expedition"),
         "Unsupported isolation target {dir}"
