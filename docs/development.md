@@ -57,7 +57,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 
 | Command after `bash` | Checks |
 | --- | --- |
-| `tools/check.sh quick` | Formatting, Clippy, contact, dependency rejection, stale lock regression and a live Linux pipe control |
+| `tools/check.sh quick` | Formatting, Clippy, [comments](#source-comments), contact, dependency rejection, stale lock regression and a live Linux pipe control |
 | `tools/check.sh consumer portable` | [Build an independent client at the current Git commit](external-consumer.md) and verify input and restart |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
 | `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
@@ -145,6 +145,20 @@ installed kits. Start with `inventory` and `impact` on the old and new
 trees. List prerequisites with `inputs`. Use `capture` and `audit` for
 one actual build, `proof` for a retained combat run and `compare` for two
 party builds. Keep running the existing checks for every affected product.
+
+## Source comments
+
+Write a comment only where the code differs from the usual way to do it and a reader could not learn the reason from the code. State the requirement, the measured result or the verified failure behind it, in at most three lines. Everything else goes without a comment, tests and public interfaces included. Describe interfaces, background and design under `docs/` or, for the rendering contract, in the [mapping](../render/MAPPING.md).
+
+Keep what a tool or the law reads: license notices, compiler and linter directives, `// SAFETY:` before an `unsafe` block, `# Safety` on an unsafe function and doctests.
+
+[A test](../tools/check/src/comments.rs) runs with `tools/check.sh quick` and in CI. It reads the Rust, HLSL, Rattle and AnTT sources and rejects other doc comments, longer comments, and more comments than the size of a file or of the whole tree allows. To run it alone on Linux or Windows:
+
+```bash
+cargo test --locked --manifest-path tools/check/Cargo.toml --lib comments
+```
+
+The test cannot tell whether a comment is needed. Judge that in review. When the test fails, delete the comments that this section does not call for. Do not split or relabel a comment, or raise a limit, to keep it.
 
 ## Inspect the fork from Windows
 
