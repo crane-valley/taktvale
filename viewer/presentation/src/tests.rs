@@ -54,7 +54,7 @@ fn floating_tints_preserve_dark_details_and_packed_geometry() {
 }
 
 #[test]
-fn stage_rows_match_projection_and_depth_planes() {
+fn clip_rows_match_projection_and_depth_planes() {
     let lens = Lens {
         eye: V(2., 1., -3.),
         right: Z,
@@ -74,7 +74,7 @@ fn stage_rows_match_projection_and_depth_planes() {
         assert!((x - u).abs() < 1e-6 && (y - v).abs() < 1e-6);
         assert!((0. ..=1.).contains(&z));
     }
-    for (depth, expected) in [(Lens::NEAR, 0.), (Lens::FAR, 1.)] {
+    for (depth, expected) in [(Lens::NEAR, 1.), (Lens::FAR, 0.)] {
         let (_, _, z) = project(lens.eye + lens.forward * depth);
         assert!((z - expected).abs() < 1e-5);
     }

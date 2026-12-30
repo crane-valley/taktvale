@@ -1,5 +1,5 @@
 use super::{
-    Affine, Pose, V,
+    Affine, Pose, V, VERTEX,
     data::{Accessor, BYTE, Data, FLOAT, SHORT, default_num, fields, id, list, one},
     material::Material,
     transform::vector,
@@ -164,7 +164,7 @@ pub(super) fn read(
 }
 
 impl Vertex {
-    fn skin(&self, palette: &[Affine]) -> Result<([u8; 40], bool)> {
+    fn skin(&self, palette: &[Affine]) -> Result<([u8; VERTEX], bool)> {
         let mut transform = Affine([V::default(); 4]);
         let mut strongest = (0., 0);
         for (&joint, &weight) in self.joints.iter().zip(&self.weights) {
@@ -183,7 +183,7 @@ impl Vertex {
             "Non-finite skinned position"
         );
         let (normal, mirror) = transform.normal(self.normal, palette[strongest.1])?;
-        let mut vertex = [0; 40];
+        let mut vertex = [0; VERTEX];
         for (word, value) in vertex
             .as_chunks_mut::<4>()
             .0
@@ -204,7 +204,7 @@ impl Primitive {
             out.vertices.push(vertex.skin(&out.palette)?);
         }
         let start = out.stream.len();
-        out.stream.reserve(40 * self.indices.len());
+        out.stream.reserve(VERTEX * self.indices.len());
         for &[a, b, c] in self.indices.as_chunks::<3>().0 {
             let [a, b, c] = [a, b, c].map(|i| &out.vertices[i as usize]);
             ensure!(

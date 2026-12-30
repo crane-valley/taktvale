@@ -242,11 +242,11 @@ dependencies = [
  "png",
  "serde_json",
  "taktvale-client",
- "taktvale-d3d12",
  "taktvale-history",
  "taktvale-localization",
  "taktvale-pack",
  "taktvale-replay",
+ "taktvale-shaders",
  "taktvale-view",
  "taktvale-windows",
 ]
@@ -425,23 +425,9 @@ name = "taktvale-d3d12"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "blake3",
  "raw-window-handle",
- "serde_json",
- "taktvale-forest-shaders",
  "taktvale-gpu",
- "taktvale-windows",
  "windows",
-]
-
-[[package]]
-name = "taktvale-forest-shaders"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -490,6 +476,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "taktvale-shaders"
+version = "0.1.0"
+dependencies = [
+ "taktvale-gpu",
+ "taktvale-kit",
+ "windows",
 ]
 
 [[package]]

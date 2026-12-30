@@ -61,6 +61,3 @@ updated guide both have zero standing movement overlaps. The guide
 covers 1,428 traveler observations. A shorter fight has fewer
 samples, so compare the same input prefix separately from the guide.
 An old save deliberately retains its original placement.
-
-The native stage also checks the actual hat, mask, visor and jaw vertices.
-Run from the repository root with the pinned toolchain.

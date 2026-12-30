@@ -4,9 +4,6 @@ Turn a [settlement brief](settlement-authoring.md) into a playable village and a
 
 ![Four builders gather around a cooking fire below the windmill at the harvest fair](screenshots/alder-reach.jpg)
 
-Use the [startup probe](stage-startup.md) to compare the opening view
-and device wait for a local settlement plan.
-
 In a visible game, open [settings](player-services.md) with **F4**, Xbox
 **Menu** or DualSense **Options**. The village keeps running while the
 panel is open. Use Preferences for language, display, FPS and focus policy.
@@ -14,7 +11,7 @@ Focus loss pauses local play by default. It cannot pause a remote host.
 
 ## Run Hearthstead
 
-Use the [pinned Rust toolchain](development.md) and set `TAKTVALE_DXC` to the x64 Windows SDK compiler [at build time](native-stage.md#build-and-check). From the repository root in PowerShell, with a fresh output directory name, run the following commands.
+Use the [pinned Rust toolchain](development.md) and an installed Windows SDK, whose shader compiler the [build script](../viewer/alder-reach/build.rs) finds. From the repository root in PowerShell, with a fresh output directory name, run the following commands.
 
 ```powershell
 $m = 'viewer/alder-reach/Cargo.toml'
@@ -176,10 +173,10 @@ final state is
 
 ## Rendering and limits
 
-The Windows executable uses the direct stage and has no editor or graphics portability layer. The terrain stays resident.
+The Windows executable starts from the [game client](adr/0006-one-crate-to-start-a-game.md) and draws with the [rendering layers](adr/0002-rendering-layers.md) over Direct3D 12. [One plan](../viewer/alder-reach/src/client/gpu/plan.rs) orders the passes of a frame. The terrain stays resident.
 
 * Full uses four samples, a 2048-square sun shadow and a 256-square cube face for the nearest light. Lean uses one sample, a 1024-square sun shadow and no local shadow cube. Four additional lamps can provide fill.
-* Landscape buffers split on whole triangles at 128 MiB per page, with at most two pages. A separate resident layer changes when the resources or buildings change. Replacement invalidates cached local shadows. Actors and the overlay use retired frame slots.
+* Landscape buffers split on whole triangles at 128 MiB per page. A separate resident layer changes when the resources or buildings change. Replacement invalidates cached local shadows. Actors and the overlay are written anew for every frame.
 * One 32 × 8 × 32 signed wind lattice drives cloth on the CPU and grass, leaves and flags on the GPU. Colour and sun passes sample the same field. Unchanged views reuse it. The lamp cube caches static geometry in its rest pose. The small wind deflections in the sun shadow can differ from that local shadow.
 * Geometry in `capture.json` reports vertex bytes and cumulative uploads. These are distinct from total device memory use. Wind, light selection and cutaways affect the display only.
 
@@ -188,11 +185,10 @@ The Windows executable uses the direct stage and has no editor or graphics porta
 ```powershell
 cargo test --release --locked --manifest-path $m --all-targets
 cargo test --release --locked --manifest-path $m --test hearthstead -- --ignored
-cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --features stage --lib -- stage::tests::warp_ --ignored
 & $alder --debug --lean smoke --hearthstead
 ```
 
-The last three commands need Windows Graphics Tools. The stage tests use software rendering. One checks leaf motion separately from motion in the shadow it casts. Another replaces a building across frame slots and checks the lamp cache. The hidden window check reports submissions, visible presentation results and occlusion separately.
+The last two commands need Windows Graphics Tools. The window check fails if a frame does not reach the window within five seconds.
 
 On a GeForce RTX 4070 Ti, the built-in brief, a file and a world continued from a Linux save at input 37 produced identical pixels for both 1920 × 1080 dusk shots at 83. Each pair uploaded the scenery and wind once. The full landscape contained 172,734,720 vertex bytes, the lean landscape 53,471,760. A Linux build verified both shots in all three captures and in the calm, breeze and gale runs. The hidden Lean run submitted nine frames over 54 display ticks. DXGI reported all nine as occluded. These checks cover image reproduction and command submission. Interactive frame times and display latency remain open.
 

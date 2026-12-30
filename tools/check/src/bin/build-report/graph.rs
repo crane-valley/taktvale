@@ -204,12 +204,6 @@ impl Inventory {
                     }
                     let consumer = if dep["kind"] == "dev" { &tests } else { &owner };
                     self.add(consumer, &[], &[&format!("crate:{path}")], &[]);
-                    if path == "rhi/d3d12" {
-                        for f in dep["features"].as_array().context("Missing features")? {
-                            let shader = f.as_str().context("Invalid shader feature")?;
-                            self.add(consumer, &[], &[&format!("shader:{shader}")], &[]);
-                        }
-                    }
                     self.path_dependencies.push(json!({"from":dir, "to":path, "kind":dep["kind"], "target":dep["target"],
                     "features":dep["features"],"optional":dep["optional"],"default_features":dep["uses_default_features"]}));
                 }

@@ -28,7 +28,7 @@ provisioning time. The default room issues player invitations only.
 ## Install and invite
 
 Build the Windows x64 play kit with the [managed launcher](artifact-retention.md)
-and the [Windows shader toolchain](native-stage.md#build-and-check). Use a new key for
+and an installed Windows SDK. Use a new key for
 each archive. The Windows packaging tool uses the SDK. The extracted server does not.
 
 ```powershell

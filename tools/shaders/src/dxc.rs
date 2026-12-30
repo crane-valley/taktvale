@@ -29,6 +29,7 @@ pub struct Compiler {
     compiler: IDxcCompiler3,
     includes: IDxcIncludeHandler,
     validator: PathBuf,
+    files: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -110,6 +111,9 @@ const REQUIRES: [&str; 29] = [
 ];
 
 impl Compiler {
+    pub(crate) fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
     pub fn beside(dxc: &Path) -> Result<Self> {
         let folder = dxc.parent().ok_or("dxc has no folder")?;
         let load = |file: &str| {
@@ -119,9 +123,11 @@ impl Compiler {
             unsafe { LoadLibraryExW(PCWSTR(long.as_ptr()), None, LOAD_WITH_ALTERED_SEARCH_PATH) }
                 .map_err(|e| format!("{}: {e}", path.display()))
         };
+        let mut files = vec![folder.join("dxcompiler.dll")];
         // Older releases sign through this library, newer ones on their own.
         if folder.join("dxil.dll").exists() {
             load("dxil.dll")?;
+            files.push(folder.join("dxil.dll"))
         }
         let library = load("dxcompiler.dll")?;
         // SAFETY: The export has had this signature since its first release. The
@@ -144,6 +150,7 @@ impl Compiler {
                 compiler: IDxcCompiler3::from_raw(compiler),
                 includes,
                 validator: folder.join("spirv-val.exe"),
+                files,
             })
         }
     }

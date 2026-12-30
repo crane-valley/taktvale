@@ -19,7 +19,6 @@ pub struct Capture {
     pub watched: BTreeMap<String, Names>,
     pub generated: Files,
     pub sdk: Files,
-    pub shaders: Vec<Value>,
     pub action: Option<region::Legacy>,
     pub kit: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +79,18 @@ fn deps(path: &Path, base: &Path) -> Result<BTreeSet<PathBuf>> {
                 .with_context(|| format!("Resolve {}", input.display()))
         })
         .collect()
+}
+
+fn files(watched: PathBuf) -> Result<Vec<PathBuf>> {
+    if !watched.is_dir() {
+        return Ok(vec![watched]);
+    }
+    let mut found = vec![];
+    for entry in fs::read_dir(watched)? {
+        found.extend(files(entry?.path())?)
+    }
+    found.sort();
+    Ok(found)
 }
 
 fn tool(name: &str) -> Result<String> {
@@ -214,7 +225,10 @@ fn binary_deps(exe: &Path, id: &str, root: &Path, binary: &str) -> Result<BTreeS
 impl Capture {
     fn collect(&mut self, root: &Path, messages: &Messages) -> Result<()> {
         let exe = messages.executable.as_ref().context("Missing executable")?;
-        let mut all = deps(&exe.with_extension("d"), root)?;
+        let mut all = BTreeSet::new();
+        for path in deps(&exe.with_extension("d"), root)? {
+            all.extend(files(path)?)
+        }
         let mut out_dirs = Vec::new();
         let mut action_env = None;
         let mut rerun = vec![];
@@ -285,14 +299,16 @@ impl Capture {
                         .join(raw)
                         .canonicalize()
                         .with_context(|| format!("Resolve declared input {raw}"))?;
-                    if input.starts_with(root) {
-                        let path = relative(root, &input)?;
-                        if name == "action" {
-                            rerun.push(path.clone());
+                    for input in files(input)? {
+                        if input.starts_with(root) {
+                            let path = relative(root, &input)?;
+                            if name == "action" {
+                                rerun.push(path.clone());
+                            }
+                            watched.insert(path);
                         }
-                        watched.insert(path);
+                        all.insert(input);
                     }
-                    all.insert(input);
                 }
             }
             self.watched.insert(name.clone(), watched);
@@ -315,7 +331,7 @@ impl Capture {
                 ensure!(
                     matches!(
                         leaf.to_ascii_lowercase().as_str(),
-                        "dxc.exe" | "dxcompiler.dll" | "dxil.dll"
+                        "dxcompiler.dll" | "dxil.dll"
                     ),
                     "Unclassified external build input: {leaf}"
                 );
@@ -328,10 +344,6 @@ impl Capture {
             }
         }
         for (owner, name, path) in emitted {
-            if name.ends_with("/manifest.json") && owner == "rhi/d3d12" {
-                self.shaders
-                    .push(super::shaders::verify(root, path, &all, &self.sdk)?);
-            }
             ensure!(
                 self.generated
                     .insert(format!("{owner}/{name}"), hash(path)?)

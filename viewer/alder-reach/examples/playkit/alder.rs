@@ -10,7 +10,7 @@ pub(super) struct Source {
 }
 
 fn query(dir: &Path, args: &[&str]) -> Result<Value> {
-    let bytes = run(client(dir, EXE).args(args).env_remove("TAKTVALE_DXC"))?;
+    let bytes = run(client(dir, EXE).args(args))?;
     Ok(serde_json::from_slice(&bytes)?)
 }
 

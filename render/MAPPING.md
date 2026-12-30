@@ -670,55 +670,19 @@ Whoever wants it goes below the contract, and on Vulkan names it in the Config.
   runtimeDescriptorArray and descriptorBindingPartiallyBound of
   VK_EXT_descriptor_indexing. Metal: argument buffers of tier 2.
 
-## What the native stage uses
+## What the contract leaves out
 
-rhi/d3d12/src/stage.rs and stage/:
+The first renderer of Alder Reach had these. Its new one does without.
 
-- one sample or 4x MSAA, colour and depth: TextureDesc::samples,
-  PipelineDesc::samples, Limits::sample_counts
-- resolve by a shader that reads Texture2DMS and averages in linear light:
-  TargetDesc::resolves gives the average. Whether every device averages sRGB in
-  linear light is not verified. Reading single samples is missing. It would be a
-  flag on Binding::Sampled: TEXTURE2DMS on D3D12, no other view on Vulkan,
-  type2DMultisample on Metal. Until then an external pass can do it.
-- textured actors, 128 images of RGBA8 sRGB with one mip and at most 4096
-  texels a side: TextureDesc::flat, Rgba8Srgb, Limits::texture_side
-- their upload, 128 MiB at once: Loader, whose bytes do not count in
-  Limits::upload_bytes. Copies::write_texture of one frame has 32 MiB of it on
-  the portable profile, and one image alone may have 64 MiB.
-- a sampler that repeats and blends mips, one that compares, one that clamps:
-  SamplerDesc with Address, mips and compare
-- another image for each draw, through a table: one group for each image
-- colour factor and sides of a material, four floats: DrawData::Inline
-- both sides of a triangle with one pipeline: Cull::None, SV_IsFrontFace
-- vertices that the processor poses anew in every frame, up to 32 MiB, read from
-  upload memory by the draw: Copies::write_buffer into a buffer with VERTEX, one
-  copy more. A stream straight from upload memory is missing. It would be a
-  method of Raster beside vertices that takes bytes, like DrawData::Range.
-- the sun's depth read by texel and not through a sampler: Binding::Sampled with
-  Sample::Depth, Load
-- alpha of the target left alone while colour is blended: Blend::alpha with
-  Factor::Zero and One. A mask for single channels is missing and not needed.
-- pipelines made on two threads while the window opens, only those that a set of
-  materials needs: create_pipelines takes a list, and the client chooses it
-- the device opened before there is a window: a backend opens without one, and
-  create_surface comes later
-- cube shadow map with a TEXTURECUBE view: Shape::Cube, Dimension::Cube
-- a cached cube copied into a live one: copy_texture for each layer,
-  Graph::copy_from and copy_into for all of them
-- a wind field in a 3D texture, RGBA8 snorm: Shape::Volume, Rgba8Snorm
-- skinning in a compute shader whose output is a vertex buffer: compute pass,
-  Binding::StorageWrite, then Access::VERTEX
-- 3 root SRVs and 1 root UAV of raw buffers: Binding::Storage with a stride of 4
-- constants of the frame beside those of a draw: Binding::Constant and
-  DrawData::Inline. A draw has only one block of its own.
-- reading the pose back: read_buffer
-- one root constant for the cube face: DrawData::Inline
-- sRGB view of the back buffer: SurfaceDesc::formats, chosen when the surface is
-  made, and SurfaceInfo::format
-- timestamps: timer
-- upload workers: Loader
-- pipeline library on disk: inside the backend
+- Reading single samples of a multisampled image, to average them in linear
+  light. TargetDesc::resolves gives the average. Whether every device averages
+  sRGB in linear light is not verified. It would be a flag on Binding::Sampled:
+  TEXTURE2DMS on D3D12, no other view on Vulkan, type2DMultisample on Metal.
+- A vertex stream straight from upload memory. Copies::write_buffer into a
+  buffer with VERTEX is one copy more. It would be a method of Raster beside
+  vertices that takes bytes, like DrawData::Range.
+- A library of pipelines on disk. It would be inside of the backend. Drivers
+  keep compiled pipelines on their own.
 
 ## Capabilities that would come later
 

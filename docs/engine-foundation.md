@@ -221,7 +221,7 @@ A matching selection after a lost reply cannot identify the caller.
    dedicated server without any client assets. Record the network route
    and distinguish a private rehearsal from an external field test.
 
-The [animated GLB reader and stage](animated-assets.md) now cover sampling
+The [animated GLB reader](animated-assets.md) and its example renderer now cover sampling
 a clip, skinning and applying base colour. The external client checks
 two independently constructed rigs, poses and fixed-camera output.
 Keep clip selection and the playback clock in the caller. Evaluate a

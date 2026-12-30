@@ -68,7 +68,7 @@ pub fn build(root: &Path, bin: &str, options: &[String]) -> Result<capture::Capt
     );
     ensure!(isolated.sdk == baseline.sdk, "Isolation changed SDK inputs");
     ensure!(
-        isolated.shaders.is_empty() && isolated.generated == baseline.generated,
+        isolated.generated == baseline.generated,
         "Isolation changed generated data"
     );
     isolated.isolated_inputs = Some(baseline.inputs);

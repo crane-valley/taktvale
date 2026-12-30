@@ -13,7 +13,7 @@ fn required(c: &Capture, graph: &Inventory) -> Result<Vec<(&'static str, &'stati
         required.push(("generated:bellback.tvcp", "action/expedition/bellback.tvcp"));
     }
     if c.target == "x86_64-pc-windows-msvc" && dir == "viewer/alder-reach" {
-        required.push(("shader:stage", "rhi/d3d12/stage_dxil.rs"));
+        required.push(("generated:shaders", "viewer/alder-reach/shaders.rs"));
     }
     Ok(required)
 }
@@ -24,10 +24,8 @@ fn forbidden(c: &Capture, dir: &str) -> Names {
     let mut result = Names::new();
     if headless {
         for name in c.inputs.keys().chain(c.generated.keys()) {
-            if name.starts_with("viewer/")
-                || name.starts_with("rhi/")
-                || name.starts_with("tools/forest-shaders/")
-            {
+            let folders = ["viewer/", "client/", "render/", "rhi/", "shell/"];
+            if name.starts_with("tools/shaders/") || folders.iter().any(|f| name.starts_with(f)) {
                 result.insert(name.clone());
             }
         }
@@ -37,8 +35,9 @@ fn forbidden(c: &Capture, dir: &str) -> Names {
         let Some(name) = pkg["target"].as_str() else {
             continue;
         };
-        if (headless && matches!(name, "winit" | "taktvale_d3d12" | "cpal" | "rodio" | "egui"))
-            || ((headless || native) && (name == "wgpu" || name.starts_with("wgpu_")))
+        if (headless && matches!(name, "taktvale_d3d12" | "cpal" | "rodio" | "egui"))
+            || ((headless || native)
+                && (matches!(name, "winit" | "wgpu") || name.starts_with("wgpu_")))
         {
             result.insert(name.to_string());
         }
@@ -213,10 +212,12 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
                 "action/build.rs",
                 "physics/compound/src/cook.rs",
             ],
-            "shader:stage" => &[
-                "rhi/d3d12/src/stage/stage.hlsl",
-                "rhi/d3d12/build.rs",
-                "tools/forest-shaders/src/stage.rs",
+            "generated:shaders" => &[
+                "render/kit/hlsl/taktvale/draw.hlsli",
+                "tools/shaders/src/build.rs",
+                "viewer/alder-reach/build.rs",
+                "viewer/alder-reach/shaders/village.hlsl",
+                "viewer/alder-reach/src/client/gpu/layout.rs",
             ],
             _ => bail!("Unknown generator {recipe}"),
         };
@@ -234,10 +235,8 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
         {
             missing.insert(recipe.into());
         }
-        if recipe == "shader:stage"
-            && (c.shaders.len() != 1 || c.shaders[0]["version"] != 1 || c.sdk.len() != 3)
-        {
-            missing.insert("DXIL manifest or SDK".into());
+        if recipe == "generated:shaders" && !c.sdk.contains_key("dxcompiler.dll") {
+            missing.insert("shader compiler".into());
         }
     }
     if let Some(staged) = &c.isolated_inputs {

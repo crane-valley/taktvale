@@ -185,9 +185,8 @@ pub fn identities(c: &Capture) -> Result<Value> {
     }
     if c.inputs.keys().any(|p| p.starts_with("viewer/")) {
         let client = |path: &str| {
-            path.starts_with("viewer/")
-                || path.starts_with("tools/forest-shaders/")
-                || path.starts_with("rhi/")
+            let folders = ["viewer/", "client/", "render/", "rhi/", "shell/"];
+            path.starts_with("tools/shaders/") || folders.iter().any(|f| path.starts_with(f))
         };
         let sources: Files = c
             .inputs
@@ -195,8 +194,6 @@ pub fn identities(c: &Capture) -> Result<Value> {
             .filter(|(n, _)| client(n))
             .map(|(n, h)| (n.clone(), h.clone()))
             .collect();
-        // Generated Rust includes per-build directory names. Use the checked
-        // shader records and client rigs for a path-independent comparison.
         let cooked: Files = c
             .generated
             .iter()
@@ -217,8 +214,7 @@ pub fn identities(c: &Capture) -> Result<Value> {
                 ))
             })
             .collect::<Result<_>>()?;
-        ids["presentation"] =
-            id("presentation", (sources, cooked, &c.shaders, &c.sdk, views))?.into();
+        ids["presentation"] = id("presentation", (sources, cooked, &c.sdk, views))?.into();
     }
     Ok(ids)
 }
@@ -261,7 +257,6 @@ pub fn reliable(c: &Capture) -> bool {
                             .is_some_and(|set| set.contains(path))
                 })))
         && c.sdk.is_empty()
-        && c.shaders.is_empty()
         && c.action.as_ref().is_some_and(|legacy| {
             legacy.source.len() == 64
                 && legacy.source.bytes().all(|b| b.is_ascii_hexdigit())

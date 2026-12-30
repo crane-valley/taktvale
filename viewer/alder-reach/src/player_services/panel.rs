@@ -5,13 +5,12 @@ use super::{
     strings::{NAMES, action_count},
 };
 use crate::game_text::Message as M;
-use taktvale_windows::player::{
-    Language,
-    pad::{Button, Family},
-};
-use winit::{
-    event::{MouseButton, MouseScrollDelta, WindowEvent},
-    keyboard::KeyCode::*,
+use taktvale_client::{
+    shell::{self, Key, input::Input},
+    windows::player::{
+        Language,
+        pad::{Button, Family},
+    },
 };
 
 const GOLD: u32 = 0xffc575;
@@ -27,7 +26,6 @@ const HEIGHT: f32 = 46.;
 #[derive(Default)]
 pub(super) struct Panel {
     pub(super) fonts: super::labels::Fonts,
-    pub pointer: Option<[f32; 2]>,
 }
 
 struct Painter<'a> {
@@ -127,7 +125,7 @@ impl Painter<'_> {
     fn mask(
         &mut self,
         [x, y]: [f32; 2],
-        mask: &taktvale_windows::player::text::Mask,
+        mask: &taktvale_client::windows::player::text::Mask,
         scale: f32,
         tint: u32,
     ) {
@@ -161,7 +159,8 @@ impl Menu {
             && self.options
             && OPTIONS[self.row] == Text::Controller
             && self.profile.preferences.controller == Controller::DualSense
-            && self.pad.reader.as_ref().is_some_and(|c| !c.raw_available())
+            && self.live
+            && !self.pad.native
         {
             Text::Missing
         } else if self.online && self.status == Text::Live {
@@ -465,46 +464,27 @@ impl Menu {
         }
     }
 
-    pub fn pointer(&mut self, event: &WindowEvent, size: [u32; 2]) -> bool {
+    pub fn pointer(&mut self, input: &Input) -> bool {
         if !self.open {
             return false;
         }
-        match event {
-            WindowEvent::CursorMoved { position, .. } => {
-                self.panel.pointer = Some(logical(size, position.x, position.y));
-                return false;
-            }
-            WindowEvent::CursorLeft { .. } => {
-                self.panel.pointer = None;
-                return false;
-            }
-            WindowEvent::MouseInput {
-                button: MouseButton::Left,
-                state,
-                ..
-            } if state.is_pressed() => {
-                if let Some(point) = self.panel.pointer {
-                    self.click(point)
-                }
-            }
-            WindowEvent::MouseInput {
-                button: MouseButton::Right,
-                state,
-                ..
-            } if state.is_pressed() => self.command(Escape, Capture::Key),
-            WindowEvent::MouseWheel { delta, .. } if self.capture.is_none() => {
-                let direction = match delta {
-                    MouseScrollDelta::LineDelta(_, v) => *v,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32,
-                };
-                if direction != 0. {
-                    self.command(
-                        if direction > 0. { ArrowUp } else { ArrowDown },
-                        Capture::Key,
-                    );
-                }
-            }
-            _ => return false,
+        let clicked = input.clicked.has(shell::Button::Left);
+        let back = input.clicked.has(shell::Button::Right);
+        let turn = input.wheel[1];
+        if clicked {
+            let [x, y] = input.pointer.map(f64::from);
+            self.click(logical(input.size, x, y))
+        } else if back {
+            self.command(Key::Escape, Capture::Key)
+        } else if turn != 0. && self.capture.is_none() {
+            let key = if turn > 0. {
+                Key::ArrowUp
+            } else {
+                Key::ArrowDown
+            };
+            self.command(key, Capture::Key)
+        } else {
+            return false;
         }
         self.pad.last_pad = false;
         true
@@ -516,7 +496,11 @@ impl Menu {
         }
         if self.reader.position.is_some() {
             if (560.0..606.).contains(&y) {
-                for (left, key) in [(190., PageUp), (508., PageDown), (826., Escape)] {
+                for (left, key) in [
+                    (190., Key::PageUp),
+                    (508., Key::PageDown),
+                    (826., Key::Escape),
+                ] {
                     if (left..left + 264.).contains(&x) {
                         self.reader.input(key);
                     }
@@ -528,18 +512,18 @@ impl Menu {
             && (874.0..1118.).contains(&x)
             && (613.0..659.).contains(&y)
         {
-            self.command(F1, Capture::Key);
+            self.command(Key::F1, Capture::Key);
         } else if (554.0..604.).contains(&y) {
             let i = ((x - 160.).max(0.) / 242.) as usize;
-            if let Some(&key) = [Enter, Delete, KeyS, Escape].get(i)
-                && (key == Escape || self.capture.is_none())
+            if let Some(&key) = [Key::Enter, Key::Delete, Key::S, Key::Escape].get(i)
+                && (key == Key::Escape || self.capture.is_none())
             {
                 self.command(key, Capture::Key);
             }
         } else if self.capture.is_none() {
             if (58.0..115.).contains(&y) {
                 if x >= 834. || (x >= 482.) != self.options {
-                    self.command(Tab, Capture::Key);
+                    self.command(Key::Tab, Capture::Key);
                 }
             } else if self.options
                 && (OPTION_TOP..OPTION_TOP + OPTIONS.len() as f32 * OPTION_STEP).contains(&y)
@@ -547,11 +531,11 @@ impl Menu {
                 self.row = ((y - OPTION_TOP) / OPTION_STEP) as usize;
                 self.command(
                     if OPTIONS[self.row] == Text::Exit {
-                        Enter
+                        Key::Enter
                     } else if x < 640. {
-                        ArrowLeft
+                        Key::ArrowLeft
                     } else {
-                        ArrowRight
+                        Key::ArrowRight
                     },
                     Capture::Key,
                 );
@@ -567,7 +551,7 @@ impl Menu {
                     self.row = i + 1;
                     if x >= 564. {
                         self.command(
-                            Enter,
+                            Key::Enter,
                             if x >= 840. {
                                 Capture::Pad
                             } else {
@@ -584,21 +568,15 @@ impl Menu {
 #[test]
 fn the_button_offered_to_close_a_pad_exchange_never_becomes_a_binding() {
     use super::Slot;
-    use std::time::Instant;
-    use taktvale_windows::player::pad::State;
+    use taktvale_client::windows::player::pad::State;
     for family in [Family::Xbox, Family::DualSense] {
         let mut menu = Menu::silent(&[
-            (KeyE, Text::Use, Slot::South),
-            (KeyQ, Text::Eat, Slot::East),
+            (Key::E, Text::Use, Slot::South),
+            (Key::Q, Text::Eat, Slot::East),
         ]);
         let mut press = |mask| {
             for bits in [0, mask, 0] {
-                menu.process(
-                    Some(family),
-                    State::xinput(bits, [0; 2], [0; 4]),
-                    Instant::now(),
-                    false,
-                );
+                menu.process(Some(family), State::xinput(bits, [0; 2], [0; 4]));
             }
         };
         for mask in [16, 2, 0x1000] {
@@ -614,12 +592,7 @@ fn the_button_offered_to_close_a_pad_exchange_never_becomes_a_binding() {
                 "Options"
             }
         );
-        menu.process(
-            Some(family),
-            State::xinput(16, [0; 2], [0; 4]),
-            Instant::now(),
-            false,
-        );
+        menu.process(Some(family), State::xinput(16, [0; 2], [0; 4]));
         assert!(!menu.visible());
         assert_eq!(menu.profile, super::Profile::default());
     }
@@ -627,14 +600,14 @@ fn the_button_offered_to_close_a_pad_exchange_never_becomes_a_binding() {
 
 #[test]
 fn clicks_select_the_drawn_controls_and_keep_out_of_gameplay() {
-    let mut menu = Menu::silent(&[(KeyE, Text::Use, super::Slot::South)]);
-    assert_eq!(menu.input(F4, true), None);
+    let mut menu = Menu::silent(&[(Key::E, Text::Use, super::Slot::South)]);
+    assert_eq!(menu.input(Key::F4, true), None);
     menu.click([172., 145.]);
     assert_eq!(menu.profile.volume, 50);
     menu.click([887., 145.]);
     assert_eq!(menu.profile.volume, 100);
     menu.click([600., 230.]);
-    assert_eq!(menu.input(KeyI, true), None);
+    assert_eq!(menu.input(Key::I, true), None);
     menu.click([550., 89.]);
     assert!(menu.options);
     menu.click([1030., 201.]);
@@ -645,14 +618,14 @@ fn clicks_select_the_drawn_controls_and_keep_out_of_gameplay() {
     assert!(!menu.exiting());
     menu.click([920., 578.]);
     assert!(!menu.visible());
-    assert_eq!(menu.input(KeyI, true), Some(KeyE));
+    assert_eq!(menu.input(Key::I, true), Some(Key::E));
 }
 
 #[test]
 fn pointer_reads_only_the_visible_page_controls() {
     use crate::game_text::Message as M;
     let mut menu = Menu::silent(&[]).with_dialogue(M::Tale, &[(M::VoiceTwo, M::Answer)]);
-    menu.input(F4, true);
+    menu.input(Key::F4, true);
     menu.click([950., 630.]);
     assert!(menu.reader.position.is_some());
     let first = menu.overlay([1280, 720]);

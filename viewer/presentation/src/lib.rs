@@ -42,14 +42,15 @@ impl math::V {
 }
 
 impl math::Lens {
-    /// Row vectors for the stage shaders. Clip depth runs from zero to one.
+    /// Row vectors for a shader. Clip depth runs from one at the near plane to
+    /// zero at the far one.
     pub fn clip(self) -> [[f32; 4]; 4] {
         let row = |v: math::V, depth: f32| [v.0, v.1, v.2, depth - v.dot(self.eye)];
-        let z = Self::FAR / (Self::FAR - Self::NEAR);
+        let z = Self::NEAR / (Self::FAR - Self::NEAR);
         [
             row(self.right * (self.focal / self.aspect), 0.),
             row(self.up * self.focal, 0.),
-            row(self.forward * z, -Self::NEAR * z),
+            row(self.forward * -z, Self::FAR * z),
             row(self.forward, 0.),
         ]
     }

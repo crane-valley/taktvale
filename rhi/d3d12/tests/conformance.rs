@@ -1,10 +1,7 @@
 #![cfg(windows)]
 use std::{env, time::Duration};
 use taktvale_conformance::{Act, Bench, Shaders, Stage, run, run_in_window, run_outside};
-use taktvale_d3d12::{
-    Options, Validation,
-    gpu::{Barriers, Config, Direct3d12},
-};
+use taktvale_d3d12::{Barriers, Config, Direct3d12, Options, Validation};
 use taktvale_gpu::{Commands, Device, Error, Pace, Recording, SurfaceDesc};
 use taktvale_shaders::Form;
 use taktvale_shell::{Event, Shell};

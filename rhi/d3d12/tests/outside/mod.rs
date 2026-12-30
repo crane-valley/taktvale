@@ -1,6 +1,6 @@
 use std::{mem::ManuallyDrop, path::Path};
 use taktvale_conformance::{Draws, Foreign, Things};
-use taktvale_d3d12::gpu::{self, Direct3d12};
+use taktvale_d3d12::{self as d3d12, Direct3d12};
 use taktvale_gpu::{Beyond, Commands, CommandsOf, Device, Error, Result};
 use taktvale_shaders::{Compiler, Form};
 use windows::{
@@ -210,11 +210,11 @@ impl Foreign<Direct3d12> for Own {
     }
     fn fill<'a: 'r, 'r>(&self, c: &mut CommandsOf<'a, 'r, Direct3d12>, handed: bool)
     where
-        gpu::Recording<'a>: 'r,
+        d3d12::Recording<'a>: 'r,
     {
         let (common, open) = (
-            gpu::states(taktvale_gpu::Access::EXTERNAL),
-            gpu::states(taktvale_gpu::Access::STORAGE_WRITE),
+            d3d12::states(taktvale_gpu::Access::EXTERNAL),
+            d3d12::states(taktvale_gpu::Access::STORAGE_WRITE),
         );
         c.native("fill", Some(3), |_, list| {
             if handed {
@@ -241,7 +241,7 @@ impl Foreign<Direct3d12> for Own {
         r: &mut <CommandsOf<'a, 'r, Direct3d12> as Commands>::Raster,
         draws: Draws,
     ) where
-        gpu::Recording<'a>: 'r,
+        d3d12::Recording<'a>: 'r,
     {
         r.native(|_, list| {
             // SAFETY: As above. The structures are copied by the list.

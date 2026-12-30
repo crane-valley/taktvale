@@ -1,9 +1,9 @@
+pub(crate) use taktvale_client::shell::Key;
 #[path = "../../presentation/src/actors.rs"]
 pub mod actors;
 pub mod camp;
 mod controls;
 pub(crate) use controls::Controls;
-pub(crate) use winit::keyboard::KeyCode as Key;
 pub mod gpu;
 pub mod grove;
 mod highlands;
@@ -15,8 +15,8 @@ pub mod mesh;
 pub mod particles;
 #[path = "../../presentation/src/parts.rs"]
 pub mod parts;
+pub(crate) mod play;
 pub mod rig;
-pub(crate) mod shell;
 #[path = "../../presentation/src/wind.rs"]
 pub mod wind;
 pub mod stream {

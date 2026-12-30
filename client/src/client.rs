@@ -42,6 +42,10 @@ impl<'w> Client<'_, 'w> {
     pub fn window(&self) -> Window<'w> {
         self.window
     }
+    /// Whether pads are read that no driver has translated, such as a DualSense.
+    pub fn native_pads(&self) -> bool {
+        self.controllers.raw_available()
+    }
     /// Reads assets and names the folder of the player's files.
     pub fn shell(&self) -> &Shell<'w> {
         self.shell

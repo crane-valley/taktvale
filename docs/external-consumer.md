@@ -67,7 +67,7 @@ rules of the game and their tests in a crate without these dependencies.
 | --- | --- |
 | Edit earlier inputs | [`taktvale-history`](../host/history/src/lib.rs) gives the state before an edit and the affected input suffix. Commit one (state, events) pair for each input in that suffix. Editing keeps the current cursor. Confirmed inputs are final. Keep a separate undo list if undo removes a turn. |
 | Compare two runs | Add [`taktvale-replay`](../action/replay/Cargo.toml) and [implement the adapter](#replay-your-own-inputs). Include everything that affects the recorded result in the replay. |
-| Generate shapes, a camera and a HUD | [`taktvale-view`](../viewer/presentation/src/lib.rs) provides `mesh`, `math` and `overlay`. See [colour and vertex formats](native-stage.md#choose-a-colour). |
+| Generate shapes, a camera and a HUD | [`taktvale-view`](../viewer/presentation/src/lib.rs) provides `mesh`, `math` and `overlay`. Colours are linear. A mesh has 40 bytes per vertex: position, normal, colour and a material number. The overlay has 24: pixel position, colour and opacity. [Layout and shaders](../tests/consumer/src/layout.rs) of this check read both. |
 | Write text | [`text`](../rhi/windows/src/player/text.rs) in `taktvale_client::windows::player` rasterizes a line with the fonts of Windows. |
 | Play sound | [`Clips`](../rhi/windows/src/sound/clips.rs) in `taktvale_client::windows::sound` plays short samples. [`Stream`](../rhi/windows/src/sound/stream.rs) calls the game for every frame of sound and tells which one is heard now, for music and for captions that follow it. |
 | Draw a frame | [`Plan`](../render/frame/src/lib.rs) orders the passes of a frame, [`kit`](../render/kit/src/lib.rs) has shadow maps, mips, bloom and more. See the [rendering layers](adr/0002-rendering-layers.md). |
@@ -76,9 +76,9 @@ rules of the game and their tests in a crate without these dependencies.
 An existing event loop can stay. `create_surface` of a device takes any window
 handle, and `Screen` does not need `run`.
 
-The older [native stage](native-stage.md) still draws Alder Reach and the
-pictures of this check. Do not start on it. [Pin a published revision](#dependency-boundary)
-when moving the client to its own repository.
+[Alder Reach](alder-player.md) is a whole game on these crates.
+[Pin a published revision](#dependency-boundary) when moving the client to its
+own repository.
 
 ## Replay your own inputs
 
@@ -116,7 +116,7 @@ access to either store.
 
 ## Run the check
 
-Use a clean, full Git checkout and the [pinned Rust toolchain](development.md). Commit the candidate locally first. The [runner](../tools/check/src/bin/consumer.rs) reads the manifest, lock and eight Rust source files from that commit. The first run needs Git, the Cargo registry or a populated cache, and a temporary directory outside the checkout. Allow Cargo to fetch the local Git source even with a populated registry.
+Use a clean, full Git checkout and the [pinned Rust toolchain](development.md). Commit the candidate locally first. The [runner](../tools/check/src/bin/consumer.rs) reads the manifest, lock, build script, shaders and Rust source files from that commit. The first run needs Git, the Cargo registry or a populated cache, and a temporary directory outside the checkout. Allow Cargo to fetch the local Git source even with a populated registry.
 
 On Linux use the [managed build directory](artifact-retention.md).
 
@@ -124,11 +124,10 @@ On Linux use the [managed build directory](artifact-retention.md).
 bash tools/check.sh consumer portable
 ```
 
-On Windows x64, use a local drive for the checkout. Set `TAKTVALE_DXC` to the installed [Windows SDK compiler](native-stage.md#build-and-check). Choose an absolute build root outside the checkout and adapt the SDK version to the installation. Run from the repository root with a desktop session and an audio endpoint for the last command. The desktop check submits a quiet 20 ms pulse.
+On Windows x64, use a local drive for the checkout. Install a Windows SDK for its shader compiler. Choose an absolute build root outside the checkout. Run from the repository root with a desktop session and an audio endpoint for the last command. The desktop check submits a quiet 20 ms pulse.
 
 ```powershell
 $root = 'D:\build\consumer-checks'
-$env:TAKTVALE_DXC = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\dxc.exe'
 cargo build --locked --manifest-path tools/check/Cargo.toml --bin artifacts --target-dir "$root\launcher"
 $tool = "$root\launcher\debug\artifacts.exe"
 & $tool project $root $PWD.Path consumer warp
@@ -149,7 +148,7 @@ The source manifest uses paths so [lock validation](development.md#check-cargo-d
 
 The staged lock adds that same source to internal packages, including the Windows shader build tool. It retains registry versions and checksums. Cargo metadata must resolve with `--locked` and identify every engine package at that revision. New or missing engine dependencies fail the check. Execution then uses `--frozen`. Inspect a regression with `cargo tree --locked --manifest-path tests/consumer/Cargo.toml` and compare the selected target and feature flags. Use `workflow:consumer` in the [build report](build-evidence.md) to inspect affected inputs.
 
-To adapt the client in another repository, copy only the manifest and the client’s `src` directory. Replace the eight engine `path` entries with `git = "https://github.com/crane-valley/taktvale.git", rev = "<full published commit>"`, keeping each feature list and target guard. Generate and review the new project's own lockfile. Import crates through their public modules. Keep simulation rules and durable storage in the client. Here `History` provides proposals, confirmation and the resume boundary. The six-byte checkpoint illustrates a client format with a version byte, little-endian tick and score.
+To adapt the client in another repository, copy only the manifest, the build script and the client’s `src` and `shaders` directories. Replace the eight engine `path` entries with `git = "https://github.com/crane-valley/taktvale.git", rev = "<full published commit>"`, keeping each feature list and target guard. Generate and review the new project's own lockfile. Import crates through their public modules. Keep simulation rules and durable storage in the client. Here `History` provides proposals, confirmation and the resume boundary. The six-byte checkpoint illustrates a client format with a version byte, little-endian tick and score.
 
 ## Scope
 

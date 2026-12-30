@@ -5,6 +5,9 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[target.'cfg(windows)'.build-dependencies]
+taktvale-shaders = { path = "../../tools/shaders" }
+
 [dependencies]
 anyhow = "1"
 png = "0.18"
@@ -18,7 +21,6 @@ taktvale-windows = { path = "../../rhi/windows", features = ["player", "sound"] 
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-client = { path = "../../client" }
-taktvale-d3d12 = { path = "../../rhi/d3d12", features = ["stage"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -10,13 +10,14 @@ use strokes::{grid, outline};
 pub struct Hud(pub Vec<u8>);
 
 impl Hud {
-    fn tri(&mut self, pts: [[f32; 2]; 3], colour: u32, opacity: f32) {
-        let V(r, g, b) = V::rgb(colour);
-        for [x, y] in pts {
-            for v in [x / 640. - 1., 1. - y / 360., r, g, b, opacity] {
-                self.0.extend(v.to_ne_bytes())
-            }
+    fn corner(&mut self, [x, y]: [f32; 2], colour: u32, opacity: f32) {
+        let [r, g, b] = V::rgb(colour).array().map(|v| v * v);
+        for v in [x, y, r, g, b, opacity] {
+            self.0.extend(v.to_le_bytes())
         }
+    }
+    fn tri(&mut self, pts: [[f32; 2]; 3], colour: u32, opacity: f32) {
+        pts.iter().for_each(|&at| self.corner(at, colour, opacity))
     }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: u32, a: f32) {
         self.tri([[x, y], [x + w, y], [x, y + h]], c, a);
@@ -70,7 +71,6 @@ impl Hud {
     }
     pub fn veil(&mut self, rect: [f32; 4], left: f32, right: f32) {
         let [x, y, w, h] = rect;
-        let V(r, g, b) = V::rgb(INK);
         let feather = (h * 0.19).min(12.);
         let stops = [
             (y - feather, 0.),
@@ -88,9 +88,7 @@ impl Hud {
                 (x + w, z, right * oz),
                 (x, z, left * oz),
             ] {
-                for value in [u / 640. - 1., 1. - v / 360., r, g, b, o] {
-                    self.0.extend(value.to_ne_bytes());
-                }
+                self.corner([u, v], INK, o)
             }
         }
     }

@@ -4,8 +4,18 @@ use std::collections::BTreeSet;
 
 pub(super) struct Policy {
     local: &'static [&'static str],
-    stage: bool,
+    player: bool,
 }
+
+const NATIVE: [&str; 7] = [
+    "taktvale-client",
+    "taktvale-d3d12",
+    "taktvale-frame",
+    "taktvale-gpu",
+    "taktvale-kit",
+    "taktvale-shell",
+    "taktvale-windows",
+];
 
 pub(super) fn policy(dir: &str) -> Option<Policy> {
     let local: &'static [&str] = match dir {
@@ -26,17 +36,17 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
     };
     Some(Policy {
         local,
-        stage: dir == "viewer/alder-reach",
+        player: dir == "viewer/alder-reach",
     })
 }
 
 impl Policy {
     pub(super) fn validate(&self, dir: &str, tree: &str, windows: bool) -> Result<Vec<String>> {
         let mut required: BTreeSet<_> = self.local.iter().copied().collect();
-        if self.stage && windows {
-            required.extend(["taktvale-d3d12", "taktvale-shell", "taktvale-windows"]);
+        if self.player && windows {
+            required.extend(NATIVE);
             if cfg!(windows) {
-                required.insert("taktvale-forest-shaders");
+                required.insert("taktvale-shaders");
             }
         }
         let mut actual = BTreeSet::new();
@@ -52,9 +62,9 @@ impl Policy {
                 actual.insert(name);
             }
             ensure!(
-                !matches!(name, "wgpu" | "rustls" | "rcgen" | "aws-lc-rs")
+                !matches!(name, "winit" | "wgpu" | "rustls" | "rcgen" | "aws-lc-rs")
                     && !name.starts_with("wgpu-")
-                    && (self.stage || !matches!(name, "winit" | "cpal" | "rodio" | "egui" | "png")),
+                    && (self.player || !matches!(name, "cpal" | "rodio" | "egui" | "png")),
                 "Unexpected {name} in {dir} production dependencies"
             );
         }
@@ -112,14 +122,7 @@ const SUITES: &[(&str, &[&str])] = &[
             "viewer/alder-reach/scenes/alder-fair.json",
         ],
     ),
-    (
-        "tools/assets",
-        &[
-            "formats/pack/",
-            "tools/forest-shaders/Cargo.lock",
-            "action/Cargo.lock",
-        ],
-    ),
+    ("tools/assets", &["formats/pack/", "action/Cargo.lock"]),
     ("viewer/presentation", &["action/src/space3/"]),
     (
         "viewer/alder-reach",
@@ -361,10 +364,12 @@ mod tests {
         let dir = "viewer/alder-reach";
         let rule = policy(dir).unwrap();
         let base = "taktvale-alder v1\ntaktvale-localization v1\ntaktvale-action v1\ntaktvale-compound v1\n";
-        let mut windows =
-            format!("{base}taktvale-d3d12 v1\ntaktvale-shell v1\ntaktvale-windows v1\n");
-        if cfg!(windows) {
-            windows.push_str("taktvale-forest-shaders v1\n");
+        let mut windows = base.to_owned();
+        for name in NATIVE
+            .into_iter()
+            .chain(cfg!(windows).then_some("taktvale-shaders"))
+        {
+            windows.push_str(&format!("{name} v1\n"))
         }
         rule.validate(dir, base, false).unwrap();
         rule.validate(dir, &windows, true).unwrap();

@@ -3,7 +3,6 @@ mod graph;
 mod isolate;
 mod package;
 mod region;
-mod shaders;
 #[cfg(test)]
 mod tests;
 

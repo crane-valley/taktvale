@@ -29,19 +29,19 @@ fn save(
     let views = takes(&mut g, plan, &a)?;
     let size = plan.map_or([W, H], CameraPlan::size);
     g.inspecting = true;
-    g.terrain.cutaway = plan.is_none();
-    let gpu = Gpu::start(None, &g.terrain, size, g.opening.take())?.0;
+    let mut land = terrain();
+    land.cutaway = plan.is_none();
+    let mut easel = Easel::new(&land, size, g.look)?;
     fs::create_dir(path).context("Choose a new capture directory")?;
     g.paused = true;
     g.frames = (g.world.tick() % 216000) as u32;
     let state = g.world.digest();
-    let adapter = &gpu.info;
     let mut v = json!({"version":1,"size":size,"cursor":g.count,"plan":input,
-        "world":g.world.view(),"characters":crate::rig::identity(),"presentation":crate::lighting::get().record(),"water":gpu.water_view(),
-        "adapter":adapter,
+        "world":g.world.view(),"characters":crate::rig::identity(),"presentation":g.look.record(),"water":{"mode":"procedural"},
+        "adapter":easel.adapter()?,
         "binary":format!("{:x}",Sha256::digest(fs::read(std::env::current_exe()?)?)),
-        "shader":format!("{:x}",Sha256::digest(crate::gpu::SOURCE.as_bytes()))});
-    v["presentation"]["cutaway"] = json!(g.terrain.cutaway);
+        "shader":crate::gpu::shaders()});
+    v["presentation"]["cutaway"] = json!(land.cutaway);
     if let Some(position) = session {
         v["session"] = position;
     }
@@ -55,19 +55,16 @@ fn save(
         let label = &take.label;
         v["cameras"][label] = take.lens.record();
         for &(name, mode) in capture::modes(plan) {
-            let markers = plan.map_or(!crate::lighting::get().clean, |p| p.markers);
-            let bytes = g.frame(mode, take.lens, markers, plan.is_none(), |frame| {
-                gpu.pixels(frame)
-            })?;
-            if let Some(view) = gpu.stream_view().as_object() {
-                v["geometry"][label] = json!(view);
-            }
+            let markers = plan.map_or(!g.look.clean, |p| p.markers);
+            let draw = |frame: &Frame<'_>| easel.pixels(frame);
+            let bytes = g.frame(mode, take.lens, markers, plan.is_none(), draw)?;
+            v["geometry"][label] = easel.geometry();
             let file = format!("{label}-{name}.png");
             capture::png_at(&path.join(&file), &bytes, size)?;
             v["images"][file] = json!(format!("{:x}", Sha256::digest(bytes)));
         }
     }
-    gpu.finish()?;
+    easel.finish()?;
     ensure!(
         state == g.world.digest(),
         "Display changed the settlement state"
@@ -90,7 +87,7 @@ fn check(path: &Path) -> Result<Value> {
     let count = v["cursor"].as_u64().context("Missing input count")?;
     let world = simulate(&plan, usize::try_from(count)?)?;
     ensure!(world.view() == v["world"], "Settlement differs from replay");
-    let mut g = Village::with_terrain(world, count, Mesh::default());
+    let mut g = Village::new(world, count);
     let a = anchors(&g.world);
     let camera = CameraPlan::load(&v)?;
     let views = takes(&mut g, camera.as_ref(), &a)?;
@@ -111,7 +108,7 @@ fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Re
     let n = crate::project::boundary(stop, &plan)?;
     let shots = shots.map(|s| CameraPlan::read(Path::new(s))).transpose()?;
     save(
-        Village::replay(&plan, n, false)?,
+        Village::replay(&plan, n)?,
         Path::new(path),
         shots,
         Some(plan),
@@ -133,7 +130,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let snapshot = crate::online::observe(addr)?;
             let position = json!({"ordinal":snapshot.revision(),"tip":snapshot.tip()});
             save(
-                Village::new(snapshot.camp().clone(), snapshot.cursor())?,
+                Village::new(snapshot.camp().clone(), snapshot.cursor()),
                 Path::new(path),
                 cameras,
                 None,
@@ -146,7 +143,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let count = s.cursor();
             drop(s);
             save(
-                Village::new(world, count)?,
+                Village::new(world, count),
                 Path::new(path),
                 rest.first()
                     .map(|s| CameraPlan::read(Path::new(s)))

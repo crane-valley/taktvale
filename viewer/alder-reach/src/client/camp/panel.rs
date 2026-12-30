@@ -13,6 +13,7 @@ pub(super) enum Notice {
     Message(M<'static>),
     Effect(Effect),
     Joined(usize),
+    Rate(Option<u16>),
     Blocked,
     Choose,
 }
@@ -93,6 +94,8 @@ impl Words<'_> {
             Notice::Joined(player) => show(M::Joined {
                 player: &player.to_string(),
             }),
+            Notice::Rate(None) => show(M::prompt("FPS", &M::Unlimited)),
+            Notice::Rate(Some(n)) => show(M::prompt("FPS", &M::Literal(&n.to_string()))),
             Notice::Effect(effect) => match effect {
                 Effect::Harvested { item, count, .. } => show(M::Harvest {
                     item: &NAMES[item as usize],

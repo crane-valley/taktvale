@@ -6,41 +6,42 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
-use taktvale_shell::bind;
-use taktvale_windows::player::pad::Family;
-use winit::keyboard::KeyCode::{self, *};
+use taktvale_client::{
+    shell::{Key, bind},
+    windows::player::pad::Family,
+};
 
-pub(super) const KEYS: &[(KeyCode, &str)] = &[
-    (KeyA, "A"),
-    (KeyB, "B"),
-    (KeyC, "C"),
-    (KeyD, "D"),
-    (KeyE, "E"),
-    (KeyF, "F"),
-    (KeyG, "G"),
-    (KeyH, "H"),
-    (KeyI, "I"),
-    (KeyJ, "J"),
-    (KeyK, "K"),
-    (KeyL, "L"),
-    (KeyM, "M"),
-    (KeyN, "N"),
-    (KeyO, "O"),
-    (KeyP, "P"),
-    (KeyQ, "Q"),
-    (KeyR, "R"),
-    (KeyS, "S"),
-    (KeyT, "T"),
-    (KeyU, "U"),
-    (KeyV, "V"),
-    (KeyW, "W"),
-    (KeyX, "X"),
-    (KeyY, "Y"),
-    (KeyZ, "Z"),
-    (Space, "SPACE"),
-    (Tab, "TAB"),
-    (ShiftLeft, "L SHIFT"),
-    (ShiftRight, "R SHIFT"),
+pub(super) const KEYS: &[(Key, &str)] = &[
+    (Key::A, "A"),
+    (Key::B, "B"),
+    (Key::C, "C"),
+    (Key::D, "D"),
+    (Key::E, "E"),
+    (Key::F, "F"),
+    (Key::G, "G"),
+    (Key::H, "H"),
+    (Key::I, "I"),
+    (Key::J, "J"),
+    (Key::K, "K"),
+    (Key::L, "L"),
+    (Key::M, "M"),
+    (Key::N, "N"),
+    (Key::O, "O"),
+    (Key::P, "P"),
+    (Key::Q, "Q"),
+    (Key::R, "R"),
+    (Key::S, "S"),
+    (Key::T, "T"),
+    (Key::U, "U"),
+    (Key::V, "V"),
+    (Key::W, "W"),
+    (Key::X, "X"),
+    (Key::Y, "Y"),
+    (Key::Z, "Z"),
+    (Key::Space, "SPACE"),
+    (Key::Tab, "TAB"),
+    (Key::ShiftLeft, "L SHIFT"),
+    (Key::ShiftRight, "R SHIFT"),
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -56,7 +57,7 @@ struct Stored {
 pub(super) struct Profile {
     pub volume: u8,
     pub preferences: Preferences,
-    physical: bind::Bindings<KeyCode>,
+    physical: bind::Bindings<Key>,
 }
 
 impl Default for Profile {
@@ -69,7 +70,7 @@ impl Default for Profile {
     }
 }
 
-fn index(code: KeyCode) -> Option<usize> {
+fn index(code: Key) -> Option<usize> {
     KEYS.iter().position(|pair| pair.0 == code)
 }
 
@@ -80,17 +81,17 @@ fn lookup(key: &str) -> Result<usize> {
 }
 
 impl Profile {
-    pub fn key(&self, physical: KeyCode) -> KeyCode {
+    pub fn key(&self, physical: Key) -> Key {
         self.physical
             .action(physical)
             .map_or(physical, |i| KEYS[i].0)
     }
 
-    pub fn label(&self, action: KeyCode) -> &'static str {
+    pub fn label(&self, action: Key) -> &'static str {
         index(action).map_or("", |i| KEYS[index(self.physical.input(i)).unwrap()].1)
     }
 
-    pub fn bind(&mut self, action: KeyCode, key: KeyCode) -> bool {
+    pub fn bind(&mut self, action: Key, key: Key) -> bool {
         let (Some(a), Some(_)) = (index(action), index(key)) else {
             return false;
         };
@@ -178,7 +179,7 @@ impl<'a> Legend<'a> {
                 _ => {}
             }
             let key = if token == "SHIFT" {
-                ShiftLeft
+                Key::ShiftLeft
             } else if let Some((key, _)) = KEYS.iter().find(|k| k.1 == token) {
                 *key
             } else {
@@ -191,7 +192,7 @@ impl<'a> Legend<'a> {
             }
         }
         if token == "SHIFT" {
-            return profile.label(ShiftLeft);
+            return profile.label(Key::ShiftLeft);
         }
         KEYS.iter()
             .find(|k| k.1 == token)
@@ -318,7 +319,7 @@ mod tests {
         let mut p =
             Profile::decode(br#"{"version":1,"volume":35,"bindings":[["A","W"],["W","A"]]}"#)?;
         assert_eq!(p.volume, 35);
-        assert_eq!(p.key(KeyA), KeyW);
+        assert_eq!(p.key(Key::A), Key::W);
         p.preferences.language = "pt-BR".into();
         p.preferences.borderless = true;
         p.preferences.pad.swap(0, 1);
@@ -350,12 +351,12 @@ mod tests {
     fn decoding_preserves_a_bijection_and_reserved_commands() -> Result<()> {
         let mut a = Profile::default();
         for &(key, _) in KEYS {
-            assert!(a.bind(KeyW, key));
-            assert_eq!(a.key(key), KeyW);
-            assert!(!a.bind(key, Escape));
-            assert!(!a.bind(F4, key));
-            assert_eq!(a.key(Escape), Escape);
-            assert_eq!(a.key(F4), F4);
+            assert!(a.bind(Key::W, key));
+            assert_eq!(a.key(key), Key::W);
+            assert!(!a.bind(key, Key::Escape));
+            assert!(!a.bind(Key::F4, key));
+            assert_eq!(a.key(Key::Escape), Key::Escape);
+            assert_eq!(a.key(Key::F4), Key::F4);
             assert_eq!(Profile::decode(&a.encode()?)?, a);
         }
         for invalid in [
@@ -377,9 +378,9 @@ mod tests {
             p.legend().text("WASD  MOVE   TAB  PAUSE"),
             "WASD  MOVE   TAB  PAUSE"
         );
-        p.bind(KeyE, KeyW);
-        p.bind(KeyA, Tab);
-        p.bind(KeyQ, ShiftLeft);
+        p.bind(Key::E, Key::W);
+        p.bind(Key::A, Key::Tab);
+        p.bind(Key::Q, Key::ShiftLeft);
         assert_eq!(
             p.legend().text("WASD  MOVE   TAB  PAUSE"),
             "E/TAB/S/D  MOVE   A  PAUSE"

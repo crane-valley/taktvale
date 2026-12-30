@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use taktvale_view::{
-    gltf::{Model, Pose, Transform},
+    gltf::{Model, Pose, Transform, VERTEX},
     math::V,
 };
 
@@ -42,8 +42,8 @@ pub fn inspect() -> Result<()> {
     let mut max = [f32::NEG_INFINITY; 3];
     let mut triangles = 0;
     for part in pose.parts() {
-        triangles += part.vertices.len() / 120;
-        for bytes in part.vertices.as_chunks::<40>().0 {
+        triangles += part.vertices.len() / (3 * VERTEX);
+        for bytes in part.vertices.as_chunks::<VERTEX>().0 {
             let data = bytes.as_chunks::<4>().0;
             for i in 0..3 {
                 let v = f32::from_le_bytes(data[i]);
@@ -240,8 +240,8 @@ fn compare(f: &Figure, model: &Model, pose: &mut Pose) -> Result<()> {
         let part = pose.parts().next().unwrap();
         assert_eq!(part.factor, f.tint);
         assert_eq!((part.image, part.double_sided), (0, false));
-        assert_eq!(part.vertices.len(), f.indices.len() * 40);
-        for (bytes, &index) in part.vertices.as_chunks::<40>().0.iter().zip(&f.indices) {
+        assert_eq!(part.vertices.len(), f.indices.len() * VERTEX);
+        for (bytes, &index) in part.vertices.as_chunks::<VERTEX>().0.iter().zip(&f.indices) {
             let v = &f.vertices[usize::from(index)];
             let word = |i: usize| f32::from_le_bytes(bytes.as_chunks::<4>().0[i]);
             let p = V(word(0), word(1), word(2));

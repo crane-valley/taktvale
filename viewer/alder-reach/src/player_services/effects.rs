@@ -2,7 +2,7 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use taktvale_windows::sound::Clips;
+use taktvale_client::windows::sound::Clips;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cue {

@@ -1,5 +1,5 @@
 //! Sample a self-contained glTF 2.0 model without a filesystem or a device.
-//! The stage receives opaque, linear-lit base colour and already skinned vertices.
+//! The renderer receives opaque base colour and already skinned vertices.
 //! These floating-point poses are for presentation, never authoritative motion.
 mod animation;
 mod data;
@@ -14,6 +14,8 @@ use anyhow::{Context, Result, ensure};
 use geometry::Primitive;
 use std::ops::Range;
 pub use transform::{Affine, Transform};
+
+pub const VERTEX: usize = 32;
 
 /// Top-down RGBA8. RGB is sRGB. Upload each image once in model order.
 pub struct Image {
@@ -107,17 +109,17 @@ pub struct Pose {
     world: Vec<Affine>,
     joints: Vec<Affine>,
     palette: Vec<Affine>,
-    vertices: Vec<([u8; 40], bool)>,
+    vertices: Vec<([u8; VERTEX], bool)>,
     stream: Vec<u8>,
     parts: Vec<(Range<usize>, material::Material)>,
 }
 
-/// One triangle list for a textured stage draw. The image index is local to the model.
+/// One triangle list for a textured draw. The image index is local to the model.
 pub struct Part<'a> {
     pub image: usize,
     pub factor: [f32; 3],
     pub double_sided: bool,
-    /// Little-endian position, normal, UV and two zero floats per vertex.
+    /// Little-endian position, normal and UV, [VERTEX] bytes per vertex.
     pub vertices: &'a [u8],
 }
 

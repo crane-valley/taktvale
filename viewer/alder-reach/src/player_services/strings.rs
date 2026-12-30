@@ -1,4 +1,4 @@
-use taktvale_windows::player::{Language, Localized};
+use taktvale_client::windows::player::{Language, Localized};
 
 macro_rules! messages {
     ($($name:ident => $words:expr,)+) => {
@@ -212,7 +212,7 @@ mod tests {
                 .map(|(key, _)| key.get(language))
                 .chain([*NAMES.get(language), count.as_str()])
             {
-                let mask = taktvale_windows::player::text::label(language, label, 24);
+                let mask = taktvale_client::windows::player::text::label(language, label, 24);
                 assert!(
                     mask.is_some_and(|m| !m.runs.is_empty()),
                     "missing glyph in {language:?}: {label}"

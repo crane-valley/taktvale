@@ -21,8 +21,4 @@ impl Book {
     pub fn batch(&self, mesh: &Mesh, air: &Volume) -> Result<Batch> {
         Batch::build(&self.ranges, mesh, air, 0)
     }
-
-    pub fn spans(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.ranges.values().copied()
-    }
 }

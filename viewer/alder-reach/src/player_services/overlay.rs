@@ -1,6 +1,6 @@
 use super::{Capture, Menu, Profile, Text};
-use std::{cell::RefCell, rc::Rc};
-use taktvale_windows::player::{
+use std::{cell::RefCell, sync::Arc};
+use taktvale_client::windows::player::{
     Language,
     pad::{Button, Family},
 };
@@ -23,10 +23,10 @@ struct Stamp {
 }
 
 #[derive(Default)]
-pub(super) struct Geometry(RefCell<Option<(Stamp, Rc<Vec<u8>>)>>);
+pub(super) struct Geometry(RefCell<Option<(Stamp, Arc<Vec<u8>>)>>);
 
 impl Menu {
-    pub(crate) fn overlay(&self, size: [u32; 2]) -> Rc<Vec<u8>> {
+    pub(crate) fn overlay(&self, size: [u32; 2]) -> Arc<Vec<u8>> {
         let key = Stamp {
             size,
             locale: self.language(),
@@ -46,14 +46,14 @@ impl Menu {
                 transform: Fit::new(size),
                 vertices: slot
                     .take()
-                    .and_then(|(_, v)| Rc::into_inner(v))
+                    .and_then(|(_, v)| Arc::into_inner(v))
                     .unwrap_or_default(),
             };
             canvas.vertices.clear();
             self.draw(&mut canvas);
-            *slot = Some((key, Rc::new(canvas.vertices)));
+            *slot = Some((key, Arc::new(canvas.vertices)));
         }
-        Rc::clone(&slot.as_ref().unwrap().1)
+        Arc::clone(&slot.as_ref().unwrap().1)
     }
 }
 
@@ -106,8 +106,6 @@ impl Canvas {
         ]
     }
 
-    // The stage takes linear RGB. Match the square-law conversion used by
-    // the settlement HUD so both clients have the same menu contrast.
     fn quad(&mut self, points: [[f32; 2]; 4], colour: u32, alpha: f32) {
         let [_, r, g, b] = colour.to_be_bytes();
         let [r, g, b] = [r, g, b].map(|v| (f32::from(v) / 255.).powi(2));
@@ -117,7 +115,7 @@ impl Canvas {
         } = self.transform;
         for index in [0, 1, 2, 0, 2, 3] {
             let [x, y] = points[index];
-            for f in [u + x * scale, v + y * scale, 0., 0., 0., 1., r, g, b, alpha] {
+            for f in [u + x * scale, v + y * scale, r, g, b, alpha] {
                 self.vertices.extend_from_slice(&f.to_le_bytes());
             }
         }

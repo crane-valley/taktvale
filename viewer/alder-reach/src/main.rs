@@ -26,8 +26,6 @@ mod places;
 #[cfg(alder_display)]
 mod player_services;
 mod project;
-#[cfg(alder_display)]
-mod startup;
 #[path = "../../presentation/src/vector.rs"]
 mod vector;
 #[cfg(not(alder_display))]

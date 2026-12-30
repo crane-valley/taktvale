@@ -18,15 +18,16 @@ pub(crate) use profile::Legend;
 use profile::{LocalFile, Profile};
 use std::path::PathBuf;
 pub(crate) use strings::Text;
-use taktvale_windows::player::{
-    Activity, Controllers, Inactive, Language, pad::Family, system_language,
-};
-use winit::{
-    keyboard::KeyCode::{self, *},
-    window::{Fullscreen, Window},
+use taktvale_client::{
+    shell::Key,
+    windows::player::{
+        Activity, Inactive, Language,
+        pad::{self as pads, Family},
+        system_language,
+    },
 };
 
-pub(crate) type Bindings = &'static [(KeyCode, Text, Slot)];
+pub(crate) type Bindings = &'static [(Key, Text, Slot)];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Capture {
@@ -48,7 +49,7 @@ pub(crate) struct Menu {
     system: Language,
     quit: bool,
     online: bool,
-    held: Vec<KeyCode>,
+    held: Vec<Key>,
     pad: pad::Pad,
     panel: panel::Panel,
     reader: reader::Reader,
@@ -84,7 +85,6 @@ impl Menu {
         self.online = online;
         let storefront = std::env::var("TAKTVALE_STEAM_LANGUAGE").ok();
         self.system = system_language(storefront.as_deref());
-        self.pad.reader = Some(Controllers::open());
         let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         let Some(dir) = dir.filter(|p| p.is_absolute()) else {
             self.status = Text::BadFile;
@@ -112,6 +112,12 @@ impl Menu {
     fn family(&self) -> Family {
         self.profile.preferences.controller.prompts(self.pad.family)
     }
+    pub fn native_pads(&mut self, native: bool) {
+        self.pad.native = native
+    }
+    pub fn pads(&self) -> pads::Input {
+        self.profile.preferences.controller.source()
+    }
     pub fn mouse(&mut self) -> bool {
         std::mem::take(&mut self.pad.last_pad)
     }
@@ -137,33 +143,18 @@ impl Menu {
         self.quit
     }
 
-    pub fn activity(
-        &self,
-        focused: bool,
-        visible: bool,
-        suspended: bool,
-        fps: Option<u16>,
-    ) -> Activity {
+    pub fn activity(&self, focused: bool, visible: bool, fps: Option<u16>) -> Activity {
         let prefs = &self.profile.preferences;
         let fps = fps.into_iter().chain(prefs.frame_cap).min();
-        Inactive::from(prefs.background).activity(focused, visible, suspended, fps)
+        Inactive::from(prefs.background).activity(focused, visible, false, fps)
     }
-
-    pub fn display(&self, window: &Window) {
-        let full = self.profile.preferences.borderless;
-        // Restoring the saved Win32 placement can show a deliberately hidden window.
-        if window.fullscreen().is_some() != full
-            && window.is_visible() != Some(false)
-            && window.is_minimized() != Some(true)
-        {
-            window.set_fullscreen(full.then(|| Fullscreen::Borderless(window.current_monitor())));
-        }
+    pub fn borderless(&self) -> bool {
+        self.profile.preferences.borderless
     }
 
     pub fn blur(&mut self) {
         self.held.clear();
         self.pad.reset();
-        self.panel.pointer = None;
         if self.capture.take().is_some() || self.status == Text::Confirm {
             self.status = Text::Live;
         }
@@ -180,14 +171,13 @@ impl Menu {
         }
         self.held.clear();
         self.pad.reset();
-        self.panel.pointer = None;
     }
 
-    pub fn input(&mut self, key: KeyCode, pressed: bool) -> Option<KeyCode> {
+    pub fn input(&mut self, key: Key, pressed: bool) -> Option<Key> {
         if pressed {
             self.pad.last_pad = false;
         }
-        if key == F4 || self.open && key == Escape && self.reader.position.is_none() {
+        if key == Key::F4 || self.open && key == Key::Escape && self.reader.position.is_none() {
             if pressed {
                 self.toggle()
             }
@@ -207,9 +197,9 @@ impl Menu {
         (!self.pad.holds(action)).then_some(action)
     }
 
-    fn command(&mut self, key: KeyCode, source: Capture) {
+    fn command(&mut self, key: Key, source: Capture) {
         if self.reader.position.is_some()
-            || (key == F1
+            || (key == Key::F1
                 && self.capture.is_none()
                 && self.status != Text::Confirm
                 && self.reader.available())
@@ -217,7 +207,7 @@ impl Menu {
             self.reader.input(key);
             return;
         }
-        if key == Escape {
+        if key == Key::Escape {
             self.toggle();
             return;
         }
@@ -228,7 +218,7 @@ impl Menu {
             self.capture = None;
             self.status = Text::Edited;
         } else {
-            let confirmed = self.status == Text::Confirm && key == Enter;
+            let confirmed = self.status == Text::Confirm && key == Key::Enter;
             if self.status == Text::Confirm {
                 self.status = Text::Live;
             }
@@ -238,38 +228,40 @@ impl Menu {
                 self.actions.len() + 1
             };
             match key {
-                Tab | PageUp | PageDown => {
+                Key::Tab | Key::PageUp | Key::PageDown => {
                     self.options = !self.options;
                     self.row = 0;
                 }
-                ArrowDown => self.row = (self.row + 1) % rows,
-                ArrowUp => self.row = (self.row + rows - 1) % rows,
-                ArrowLeft | ArrowRight | Enter if self.options => {
+                Key::ArrowDown => self.row = (self.row + 1) % rows,
+                Key::ArrowUp => self.row = (self.row + rows - 1) % rows,
+                Key::ArrowLeft | Key::ArrowRight | Key::Enter if self.options => {
                     let option = OPTIONS[self.row];
                     if option == Text::Exit {
                         if confirmed {
                             self.quit = true;
-                        } else if key == Enter {
+                        } else if key == Key::Enter {
                             self.status = Text::Confirm;
                         }
                     } else {
-                        self.profile.preferences.change(option, key != ArrowLeft);
+                        self.profile
+                            .preferences
+                            .change(option, key != Key::ArrowLeft);
                         self.status = Text::Edited;
                         if option == Text::Controller {
                             self.pad.reset();
                         }
                     }
                 }
-                ArrowLeft | ArrowRight => {
+                Key::ArrowLeft | Key::ArrowRight => {
                     self.row = 0;
-                    self.profile.volume = if key == ArrowLeft {
+                    self.profile.volume = if key == Key::ArrowLeft {
                         self.profile.volume.saturating_sub(10)
                     } else {
                         (self.profile.volume + 10).min(100)
                     };
                     self.status = Text::Edited;
                 }
-                Enter if self.row > 0 => {
+                Key::Enter if self.row > 0 => {
                     if source == Capture::Pad && self.actions[self.row - 1].2.index().is_none() {
                         return;
                     }
@@ -280,12 +272,12 @@ impl Menu {
                         Text::PadBind
                     };
                 }
-                Delete => {
+                Key::Delete => {
                     self.profile = Profile::default();
                     self.pad.reset();
                     self.status = Text::Edited;
                 }
-                KeyS => {
+                Key::S => {
                     self.status = if self
                         .file
                         .as_mut()

@@ -115,24 +115,24 @@
     "needs": ["generated:actors"]
   },
   {
+    "id": "generated:shaders",
+    "inputs": [
+      "render/kit/hlsl/",
+      "viewer/alder-reach/build.rs",
+      "viewer/alder-reach/shaders/",
+      "viewer/alder-reach/src/client/gpu/layout.rs"
+    ],
+    "needs": ["crate:tools/shaders", "crate:render/kit"],
+    "external": ["dxcompiler.dll", "dxil.dll"]
+  },
+  {
     "id": "crate:viewer/alder-reach",
     "inputs": ["viewer/alder-reach/scenes/"],
-    "needs": ["shared:presentation"]
+    "needs": ["shared:presentation", "generated:shaders"]
   },
   {
     "id": "crate:viewer/presentation",
     "needs": ["shared:presentation"]
-  },
-  {
-    "id": "shader:compiler",
-    "inputs": ["rhi/d3d12/build.rs", "rhi/d3d12/Cargo.lock"],
-    "needs": ["crate:tools/forest-shaders"],
-    "external": ["dxc.exe", "dxcompiler.dll", "dxil.dll"]
-  },
-  {
-    "id": "shader:stage",
-    "inputs": ["rhi/d3d12/src/stage/stage.hlsl"],
-    "needs": ["shader:compiler"]
   },
   {
     "id": "checks:action",
@@ -152,7 +152,7 @@
   },
   {
     "id": "checks:tools/assets",
-    "inputs": ["tools/forest-shaders/Cargo.lock", "action/Cargo.lock", "formats/pack/Cargo.lock"]
+    "inputs": ["action/Cargo.lock", "formats/pack/Cargo.lock"]
   },
   {
     "id": "checks:tools/check",
@@ -255,7 +255,7 @@
     "id": "workflow:consumer",
     "inputs": [".github/workflows/ci.yml"],
     "needs": ["checks:tools/check", "crate:tests/consumer"],
-    "external": ["Git", "Windows SDK DXC and WARP for the Windows run"]
+    "external": ["Git", "Windows SDK shader compiler and WARP for the Windows run"]
   },
   {
     "id": "workflow:projects",

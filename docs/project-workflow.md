@@ -31,9 +31,8 @@ Every invocation requires a new evidence directory name. No existing
 project, store or approval can be supplied on the command line.
 
 For Windows, build the [managed launcher](artifact-retention.md#project-commands)
-to set `$Artifacts` and `$Scratch`. Set `TAKTVALE_DXC` to the Windows SDK
-x64 shader compiler as for the [settlement kit](alder-player.md#make-a-kit).
-Run these commands from the repository root.
+to set `$Artifacts` and `$Scratch`. Install a Windows SDK as for the
+[settlement kit](alder-player.md#make-a-kit). Run these commands from the repository root.
 
 ```powershell
 $ErrorActionPreference = 'Stop'

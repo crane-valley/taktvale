@@ -29,9 +29,8 @@ fn capabilities(dir: &Path) -> Result<Value> {
 
 fn check(dir: &Path) -> Result<Value> {
     let report = capabilities(dir)?;
-    let alder: Value = serde_json::from_slice(&run(client(dir, "taktvale-alder")
-        .args(["inspect", "0"])
-        .env_remove("TAKTVALE_DXC"))?)?;
+    let alder: Value =
+        serde_json::from_slice(&run(client(dir, "taktvale-alder").args(["inspect", "0"]))?)?;
     ensure!(
         alder["cursor"] == 0 && alder["world"]["state"].is_string(),
         "Unexpected play kit capabilities"
@@ -63,7 +62,6 @@ impl Peer {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .env_remove("TAKTVALE_DXC")
             .spawn()?;
         let output = child.stdout.take().context("No room transcript")?;
         let (tx, events) = mpsc::channel();
