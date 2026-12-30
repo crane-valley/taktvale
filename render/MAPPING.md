@@ -720,32 +720,6 @@ rhi/d3d12/src/stage.rs and stage/:
 - upload workers: Loader
 - pipeline library on disk: inside the backend
 
-## What the forest uses
-
-src/forest and forest/scene:
-
-- ExecuteIndirect whose commands change the vertex and index buffer: missing on
-  purpose, neither Vulkan 1.1 nor MSC has it. The portable form is one buffer
-  for each page of meshes, base vertex and first index in DrawIndexedArgs, and
-  draw_indexed_indirect. The pages of the forest have to be packed that way.
-- the instance number in those commands: Caps::indirect_first_instance. Without
-  it one draw call for each command.
-- particles simulated in a compute shader: compute pass, StorageWrite, Storage
-- up to 10 textures in a table: Binding::Sampled, 16 for each stage
-- constants for each camera and material: Binding::Constant in two groups
-- anisotropic static samplers: SamplerDesc::anisotropy
-- MipLODBias on them: missing. SampleBias in the shader does the same. As a
-  field of SamplerDesc it would need the limit maxSamplerLodBias 2.
-- BC3, BC5, RGB9E5: Format
-- vertex formats with 8 and 16 bit snorm and 1 to 4 floats: VertexFormat
-- MSAA with ResolveSubresource: TargetDesc::resolves
-- history of the picture: Graph::history
-- depth that is tested and sampled in one pass: Caps::sampled_depth_attachment
-- its own graph, forest/scene/graph.rs: the frame crate, which has its rules on
-  undefined reads and conflicting writes
-- pipeline statistics and timestamps for single draws: missing. A tool for one
-  backend, not a part of the contract.
-
 ## Capabilities that would come later
 
 Mesh shading

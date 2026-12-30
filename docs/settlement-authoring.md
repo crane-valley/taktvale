@@ -4,8 +4,6 @@
 
 An agent can work entirely through the [read-only CLI or MCP tools](mcp.md). Edit the [brief](../action/examples/hearthstead.json) and keep the resulting version 1 plan for playback. The authoring step computes every position, generation, sequence number, receipt and acknowledgement using the same rules as ordinary play. It grants no items.
 
-[Copper Wake](copper-wake.md) takes a second settlement from construction to an expedition and back. Its crew pays the fare from a working storehouse and brings home a different cargo from each route.
-
 To [extend an existing village](village-extension.md), use `camp_extension` and `extension_schema` from `camp brief`. Preview against a closed save, then publish a new branch with `taktvale-camp extend`.
 
 ## Try a change
@@ -36,7 +34,7 @@ For MCP, call `taktvale_camp_brief` and pass its `camp_brief` field to `taktvale
 
 ## Play the brief directly
 
-The [Windows settlement player](alder-direct.md) reads a brief and a camera plan directly. Use `taktvale-alder cameras end viewer/cameras/hearthstead.json --brief action/examples/hearthstead.json` to check the final shot targets on Windows or Linux. On Windows, replace `cameras end` with `shots end` and insert a fresh directory name after the camera file to render the village.
+The [Windows settlement player](alder-player.md) reads a brief and a camera plan directly. Use `taktvale-alder cameras end viewer/alder-reach/cameras/hearthstead.json --brief action/examples/hearthstead.json` to check the final shot targets on Windows or Linux. On Windows, replace `cameras end` with `shots end` and insert a fresh directory name after the camera file to render the village.
 
 ## Replay, extend or inspect
 
@@ -50,9 +48,6 @@ taktvale --read-only camp compose < action/examples/hearthstead.json > hearthste
 jq -ec .plan hearthstead/product.json > hearthstead/plan.json
 taktvale --read-only camp run < hearthstead/plan.json
 taktvale --read-only camp inspect 36 < hearthstead/plan.json
-taktvale-3d --light dusk camp shots 83 viewer/cameras/hearthstead.json hearthstead/dusk hearthstead/plan.json
-taktvale-3d camp demo hearthstead/plan.json
-taktvale-3d camp play hearthstead/plan.json
 jq -c .map hearthstead/plan.json | taktvale-camp create hearthstead/world
 taktvale-camp run hearthstead/world 37 < hearthstead/plan.json
 taktvale-camp export hearthstead/world hearthstead/transfer.tvc
@@ -60,7 +55,7 @@ taktvale-camp import hearthstead/transfer.tvc hearthstead/return
 taktvale-camp run hearthstead/return 83 < hearthstead/plan.json
 ```
 
-The [two cameras](../viewer/cameras/hearthstead.json) follow the cooking fire. On other builds, use the actual hearth ID from the names table and choose a boundary after construction.
+The [two cameras](../viewer/alder-reach/cameras/hearthstead.json) follow the cooking fire. On other builds, use the actual hearth ID from the names table and choose a boundary after construction.
 
 At boundary 37 the boards have arrived and the delivery still needs its acknowledgement. At 38 that receipt has been acknowledged. The withdrawal is committed at 45 and acknowledged at 46. At 83 the ledger balances and no notifications remain. To edit an earlier step, recompose and create a separate world unless the committed prefix and map still match.
 

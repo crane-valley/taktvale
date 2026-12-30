@@ -3,16 +3,14 @@
 The Windows x64 [D3D12 crate](../rhi/d3d12/Cargo.toml) exposes a
 small renderer under the `stage` feature. It uses the same adapter,
 direct queue, fences, swap chain, timestamp queries, descriptor and
-readback helpers as the [forest player](direct-forest.md). It has no
-forest pack or editor requirement. Keep the gameplay state and the
+readback helpers as the [`gpu` backend](adr/0002-rendering-layers.md). It
+has no asset pack or editor requirement. Keep the gameplay state and the
 world origin in the simulation. Build the local triangles after taking
 an integer difference from that origin.
 
-[Timber Crossing](timber-crossing.md#play-and-photograph-a-take)
-uses this path for an interactive window, a bounded hidden window
-check, single-frame captures and short pass profiles from the same
-accepted actions. The [Ridgewater field camera](ridgewater-camera.md)
-uses the same stage with a separate valley shader.
+[Alder Reach](alder-player.md) and the
+[external client](external-consumer.md) draw through this path. New
+players use the rendering layers instead.
 See [first-frame probes](stage-startup.md) for the device handoff,
 process limits and local startup comparisons. See [stage pipeline
 libraries](stage-pipelines.md) for application cache controls, failure
@@ -222,7 +220,7 @@ empty slice clears all contacts. Up to sixteen fade the light on nearby
 ground and plants. Only the strongest shade at a point applies. This
 is local ambient darkening independent of sun visibility.
 
-The [wildlife viewfinder](ridgewater-viewfinder.md) can replace a valley's
+A client can replace a valley's
 static triangle list and origin with `Stage::replace_valley`. Supply a
 nonempty list within 128 MiB. Clear the old contact coordinates and provide
 the new ones before drawing. A cached lamp or another shading mode rejects
@@ -312,8 +310,9 @@ and image readback. Check wall time separately.
 
 ## Build and check
 
-Set up [the Windows SDK](direct-forest.md) and run from the project
-root. These commands use the local Cargo cache after the initial fetch.
+Install the Windows SDK and set `TAKTVALE_DXC` to the absolute path of its
+x64 `dxc.exe`, with `dxcompiler.dll` and `dxil.dll` beside it. Run from the
+project root. These commands use the local Cargo cache after the initial fetch.
 
 ```powershell
 $Rhi = 'rhi/d3d12/Cargo.toml'
@@ -326,10 +325,7 @@ The build compiles the [listed HLSL entry points](../tools/forest-shaders/src/st
 [DXC](https://github.com/microsoft/DirectXShaderCompiler) before
 launch. `stage::SHADER_MANIFEST` identifies the SDK, flags, build
 inputs, source and DXIL. It carries a BLAKE3-256 identity for the
-set. The source is self-contained. The feature excludes the WGSL
-translator from its build tree when used alone. The forest and
-compatibility checks retain their translation path so their shader
-inputs remain comparable with wgpu.
+set. The source is self-contained.
 
 The Windows Graphics Tools test renders a 65 × 65 scene on WARP.
 It moves an occluder into and out of the light, checks a backlit

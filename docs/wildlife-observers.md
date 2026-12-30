@@ -58,33 +58,9 @@ still be active for another traveler. Visibility here means membership in
 the local interest set, including actors behind the camera or an obstacle.
 The optional `--record` flag needs a new file. It stores only the confirmed
 packets once the host announces publication, together with the slot and
-the whole plan. Photograph `field.rwv` directly with the
-[native field camera](ridgewater-camera.md) on Windows. Inspect and
+the whole plan. Inspect and
 verify it without a GPU on either host platform.
 
-Keep the subject ID when asking the [trail camera](ridgewater-trail.md)
-to plan photographs from the same world. With the reference player on
-the path, make a second observation using the original plan.
-
-```powershell
-$Ticks = ($Track.samples | Where-Object tick -in 0,12,36,108,138,205).tick -join ','
-taktvale-3d wilds track $Track.subject $Ticks $Plan > camera.json
-taktvale-3d --light dusk wilds album camera.json Photos $Plan
-$Photos = Get-Content -Raw Photos/manifest.json | ConvertFrom-Json
-foreach ($Shot in $Photos.frames) {
-    $View = ($Track.samples | Where-Object tick -eq $Shot.tick).visible
-    if (!$View -or $Shot.subject.id -ne $Track.subject -or
-        $View.kind -cne $Shot.subject.kind -or $View.motion -cne $Shot.subject.motion -or
-        ($View.heading -join ',') -cne ($Shot.subject.heading -join ',') -or
-        ($View.at -join ',') -cne ($Shot.subject.at -join ',')) {
-        throw "Different subject at $($Shot.tick)"
-    }
-}
-```
-
-This camera replays the plan locally. Check `Photos/REPORT.md` to see
-the animal enter a run. The transition from rest through walking to
-flight can also be checked directly in the received samples.
 
 ## Observe several routes
 

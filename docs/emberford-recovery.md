@@ -30,10 +30,9 @@ taktvale-party frontier create branch --resume den.json
 taktvale-party frontier append branch signal.json
 taktvale-party frontier append branch signal.json
 taktvale-party frontier export branch checked.json
-taktvale-3d --light dusk frontier review checked.json pictures
 ```
 
-The second append reports zero in `committed`. The last command is optional. It uses a Vulkan device to make an [illustrated report](emberford-player.md). The server tools work without one.
+The second append reports zero in `committed`.
 
 | Command after `taktvale-party frontier` | Effect |
 | --- | --- |
@@ -48,7 +47,7 @@ Use new paths. Keep report directories, guest recordings, mission files and back
 ## Restart a live local host
 
 1. Create a world once with `taktvale-party frontier create trail`.
-2. Run `taktvale-3d frontier host 4252 2 --world trail` and join with `taktvale-3d frontier join 4252 1` in another terminal. For a dedicated host use `taktvale-party frontier serve 4253 2 run-a --world trail` and join slots 0 and 1 on that port. Use the same mission on all clients. For a placed directory also supply a matching `--resume` world checkpoint to each guest.
+2. Run `taktvale-party frontier serve 4253 2 run-a --world trail` and join slots 0 and 1 on that port with `taktvale-party frontier bot`. Use the same mission on all clients. For a placed directory also supply a matching `--resume` world checkpoint to each guest.
 3. If the host stops, wait for its process to exit. Inspect the directory. For an unfinished trip, restart with the same `--world trail` and a fresh report path for a dedicated host. All invited clients need to connect again. Each can supply its own matching `--resume SAVE` or start at the beginning of the mission. The host supplies missing turns.
 4. If the expedition ended before the final reply arrived, export the completed save. A finished world cannot start a new lobby. Inspect or replay the result directly.
 

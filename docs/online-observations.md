@@ -47,8 +47,9 @@ port to the participating machines. The host and players dial out.
 ./taktvale-online observe ../private/emberford/observer-1 --relay relay.example.org:42423 256 120
 ```
 
-Use [the player instructions](../viewer/examples/playkit/ONLINE.md) to
-join the two seats. Repeat with `alder` or `race` and fresh directories
+Use [the player instructions](../viewer/alder-reach/examples/playkit/ONLINE.md) to
+join the two seats, or `taktvale-online join` for a client of your own.
+Repeat with `alder` or `race` and fresh directories
 for the other modes. A race shares the village projection. The exact
 session reports the winner. Use the usual `stop` and `resume` procedure
 for the host. Observer state never enters a save.

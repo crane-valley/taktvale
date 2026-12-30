@@ -47,20 +47,17 @@ available to games that manage their own trust policy.
    runtime and its references as one revision. Keep the previous revision
    until no player or save needs it.
 
-The following PowerShell uses the two public products from the
-[cooked ranges exercise](../../docs/cooked-ranges.md#try-a-lookup).
-Set `$trip` to the expedition tool, `$assets` to the asset tool and
-`$work` to a new private directory on local storage. Run from the checkout.
+The following PowerShell packs two public JSON files as opaque products.
+Set `$assets` to the asset tool and `$work` to a new private directory on
+local storage. Run from the checkout.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $store = (New-Item -ItemType Directory -Path "$work/cooked").FullName
 $dist = (New-Item -ItemType Directory -Path "$work/dist").FullName
-& $trip cook mission action/examples/emberford.json "$work/e.tvx"
-& $trip ranges cook-plan action/tests/frame_schema/published/hearthstead.json "$work/h.tvplan"
-$e = (& $assets register $store "$work/e.tvx" | ConvertFrom-Json).source
-$h = (& $assets register $store "$work/h.tvplan" | ConvertFrom-Json).source
+$e = (& $assets register $store action/examples/emberford.json | ConvertFrom-Json).source
+$h = (& $assets register $store action/tests/frame_schema/published/hearthstead.json | ConvertFrom-Json).source
 $list = @{
     version = 1
     target = 1
@@ -147,7 +144,7 @@ range. It reads only the intersecting verification pages, including their
 edges. The last page ends at the product boundary. A small product uses
 its full digest. No dependencies are loaded. Corruption elsewhere may
 remain undetected until a full `verify`. Keep using the product-specific
-[range rules](../../docs/cooked-ranges.md) for semantic lookups.
+range rules for semantic lookups.
 
 ## Mod policy and release boundaries
 
@@ -254,8 +251,8 @@ motivates preparing the graph offline and grouping reads. One file
 with a trailing directory keeps publication local and avoids shifting
 the first payload when the directory grows. The portable seek reader
 uses no platform-specific mapping or device queue. A loose object store
-remains useful for editing and incremental cooks. Keep the existing
-[range index](../../docs/cooked-ranges.md) for fine semantic lookups.
+remains useful for editing and incremental cooks. Fine semantic
+lookups belong in the product's own reader.
 Small products pay for a row and alignment. Growing through a 64-byte
 boundary or changing the graph can still move later products. Follow
 [SteamPipe guidance](https://partner.steamgames.com/doc/sdk/uploading)

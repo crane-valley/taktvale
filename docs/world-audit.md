@@ -8,7 +8,7 @@ or precision depends on the current domain. **Open** identifies a missing
 contract or test. These are source findings backed by the checks below,
 with no general proof of 3D simulation or claim of full-range play.
 
-Since this snapshot the [wind probe](wind.md#probe-a-long-running-world)
+Since this snapshot the [wind field](wind.md#long-running-worlds)
 has gained an integer clock and a world-space diagnostic. The finding
 below describes the earlier behavior used to reproduce the issue.
 
@@ -29,24 +29,13 @@ at a confirmed party boundary or a change of clock. A receiving process
 replays the proposed checkpoint before one local coordinator publishes it.
 The original anchor stays fixed. Transfer between machines remains open.
 
-[Timber Crossing ownership](crossing-ownership.md) now checks five
-residents, loads and collision support on a separate cell grid. Two
-carriers change owner together under one writer. Tests delay a page,
-reverse collection order, interrupt publication and retry.
-[Resident pages](crossing-storage.md) add a separate storage grid,
-partial reads and a shared commit point for the full group. Transfers
-between independent authorities and long-running partitions remain open.
-
 [Source conventions](../tools/assets/SPACE.md) now survive the asset
 graph and affect cook keys. A bounded rig round trip tests transforms,
-skinning and markers. [Weapon tracks](../tools/strikes/README.md)
-use evaluated samples to generate replayable combat edits.
+skinning and markers.
 
-[Two Fir Creek views](distant-views.md) now cross different region
-boundaries, change observer origins and compare isolated and paired
-D3D12 captures. Each view retains a fixed GPU site and its own history.
-Listener-relative sound, shared world resources and live transfers
-across GPU origins remain open.
+Listener-relative sound, shared world resources, distant simultaneous views
+and live transfers across GPU origins remain open. Links to retired code
+below point at the audited revision.
 
 ## Rules and storage
 
@@ -56,7 +45,7 @@ across GPU origins remain open.
 | Local | [Lantern Tor](../action/src/room3.rs) uses `i64` scene coordinates, `Position` for feet, a one-meter component guard in `within` and at most 3600 inputs. [Motion](../action/src/space3.rs) subtracts 32 from vertical speed per falling step and limits it to −2048. | Preserve the game constants, `u32` tick, layout and trajectory bytes. This is an authored game rule. |
 | Local | [Ridgewater](../action/src/wilds.rs) uses the same `[i32; 2]` alias for XZ units and region keys. Radius is 1–4096 **inclusive** on each side of region zero. Paths have at most 36000 steps of at most 512 units per axis. The [herd](../action/src/wilds/herd.rs) mixes a seed, animal ID and a `u32` phase. | The largest admitted interval per axis is [−262144, 262208) m. Distinguish keys from points before extending it. Preserve the local seed, phase and consumption order. |
 | Local | [Emberford terrain](../action/src/frontier/land.rs) uses whole-meter XZ cells, centimeter heights and unit positions. `centre` sends half-meter ties toward positive infinity. [Distance](../action/src/frontier.rs) uses unsigned differences with saturating squares and sum. [Missions](../action/src/frontier/mission.rs) inherit the 36000-step limit. | Retain the established snap rule. Opposite corners can saturate the sum even in the permitted square. [Nearby site selection](../action/src/frontier/field.rs) filters by reach before ordering. Use wider exact distances for global ranking. Do not extend unchecked cell conversions beyond validated inputs. |
-| Local | [Bellback](../action/src/hunt.rs) has `u32` starts, cooldowns and ticks. The [script](../action/src/hunt/data.rs) allows 108000 ticks. [Timber Crossing](../action/src/crossing/plan.rs) limits a mission to 4096. The [expedition clocks](design.md#a-combined-survival-mission) advance conditionally. | Treat each admitted session as a bounded timeline. Record pauses when relating it to a world tick. |
+| Local | [Bellback](../action/src/hunt.rs) has `u32` starts, cooldowns and ticks. The [script](../action/src/hunt/data.rs) allows 108000 ticks. [Timber Crossing](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/action/src/crossing/plan.rs) limits a mission to 4096. The [expedition clocks](design.md#a-combined-survival-mission) advance conditionally. | Treat each admitted session as a bounded timeline. Record pauses when relating it to a world tick. |
 | Aligned | [Navigation](../action/src/navigation.rs) uses 8 × 8 one-meter cells per tile with Euclidean indexing. [Search](../action/src/navigation/search.rs) carries entity, generation, sequence, `u64` eligibility, work limits and ordered tick application. | Keep tiles distinct from coordinate regions. The 256-tile bound and deterministic search slices do not establish asynchronous streaming or arbitrary world capacity. |
 | Local | [Alder Reach](../action/src/camp.rs) uses a `u64` clock capped at 10¹², four 256 × 256 chunks of `u16` cells and [per-issuer progress](../action/src/camp/order.rs) with `u32` generation and sequence. | Reuse its retry and recovery tests. Do not identify a settlement cell or a chunk with a 3D grid unit or region. |
 | Aligned | [Emberford save](../action/src/frontier/journal.rs) v1 contains the mission and source digest, four lanes, `u32` tick, trace and state. `verify` replays all inputs. A [crew submission](../action/src/frontier/crew.rs) is two little-endian `u32` values and one command byte. [Arena wire](../action/src/wire/codec.rs) separates protocol and rules. | Keep the actual versions and byte order. A widened clock cannot be inserted into any of these records in place. |
@@ -66,17 +55,17 @@ across GPU origins remain open.
 
 | Status | Evidence | Consequence |
 | --- | --- | --- |
-| Aligned | [3D math](../viewer/src/expedition/math.rs) and [Timber Crossing](../viewer/timber-crossing/src/session.rs) subtract integer points before converting to meters. [Trail](../viewer/src/expedition/wilds/land.rs) and [journey](../viewer/bellback/src/journey.rs) widen coordinate and origin before subtraction. | Retain these conversion points. Check bounds on the difference and attach the origin to each view. A correct subtraction alone cannot guarantee distant subpixel detail. |
-| Local | [Studio](../viewer/src/expedition/studio/project.rs) checks a ±96 m range. [Numeric editing](../viewer/src/expedition/studio/editor.rs) and [dragging](../viewer/src/expedition/studio/input.rs) pass absolute positions through `f32`. | Single grid positions fit this range. Beyond 4096 m distinct neighbors can collapse. Preserve the integer anchor, edit local offsets in `f64` and test a no-op save before lifting the bound. |
-| Local | [Trail](../viewer/src/expedition/wilds.rs), [expedition](../viewer/src/expedition/frontier.rs) and [journey](../viewer/bellback/src/journey.rs) derive presentation seconds from short ticks. The [wind probe](../viewer/src/expedition/wind.rs) accepts 36000000 ticks but passes `tick as f32 / 60.` to the [volume](../viewer/src/expedition/wind/field.rs). | Even 16777216 and 16777217 have the same binary32 input. Keep an integer time key and use bounded phase for continuous effects. This is a presentation precision issue. It does not change the saved expedition. |
-| Local | The forest [pipeline](../rhi/d3d12/src/forest/pipeline.rs), [shadow clear](../rhi/d3d12/src/forest/shadow.rs) and [material upload](../rhi/d3d12/src/forest/scene/data.rs) use less-or-equal, clear 1, floating HDR color, BC3 sRGB base color, linear packed data and BC5 normals. [History](../viewer/src/expedition/gpu/woodland/history.wgsl) reprojects a previous view and wind. | Keep these settings as a measured baseline. [Single-view coverage](direct-forest.md#wind-history) leaves independent origins, full actor and particle motion, calibrated lights and distant views open. |
-| Local | The [Blender bridge](../tools/art/atelier.py) converts axes and exports evaluated local triangle corners, normals and bend weights. The [forest reader](../viewer/examples/forest_pack/gltf.rs) reads pinned glTF primitives and restricted accessors. | These do not establish a general scene, pivot, skeleton or animation round trip. Keep [character meshes](character-art.md) separate from authority. |
+| Aligned | [3D math](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/math.rs) and [Timber Crossing](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/timber-crossing/src/session.rs) subtract integer points before converting to meters. [Trail](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/wilds/land.rs) and [journey](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/bellback/src/journey.rs) widen coordinate and origin before subtraction. | Retain these conversion points. Check bounds on the difference and attach the origin to each view. A correct subtraction alone cannot guarantee distant subpixel detail. |
+| Local | [Studio](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/studio/project.rs) checks a ±96 m range. [Numeric editing](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/studio/editor.rs) and [dragging](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/studio/input.rs) pass absolute positions through `f32`. | Single grid positions fit this range. Beyond 4096 m distinct neighbors can collapse. Preserve the integer anchor, edit local offsets in `f64` and test a no-op save before lifting the bound. |
+| Local | [Trail](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/wilds.rs), [expedition](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/frontier.rs) and [journey](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/bellback/src/journey.rs) derive presentation seconds from short ticks. The [wind probe](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/wind.rs) accepts 36000000 ticks but passes `tick as f32 / 60.` to the [volume](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/wind/field.rs). | Even 16777216 and 16777217 have the same binary32 input. Keep an integer time key and use bounded phase for continuous effects. This is a presentation precision issue. It does not change the saved expedition. |
+| Local | The forest [pipeline](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/rhi/d3d12/src/forest/pipeline.rs), [shadow clear](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/rhi/d3d12/src/forest/shadow.rs) and [material upload](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/rhi/d3d12/src/forest/scene/data.rs) use less-or-equal, clear 1, floating HDR color, BC3 sRGB base color, linear packed data and BC5 normals. [History](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/expedition/gpu/woodland/history.wgsl) reprojects a previous view and wind. | Keep these settings as a measured baseline. [Single-view coverage](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/docs/direct-forest.md#wind-history) leaves independent origins, full actor and particle motion, calibrated lights and distant views open. |
+| Local | The [Blender bridge](../tools/art/atelier.py) converts axes and exports evaluated local triangle corners, normals and bend weights. The [forest reader](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/examples/forest_pack/gltf.rs) reads pinned glTF primitives and restricted accessors. | These do not establish a general scene, pivot, skeleton or animation round trip. Keep [character meshes](character-art.md) separate from authority. |
 | Open | The [asset description](../tools/assets/src/lib.rs) v1 exposes scale and vertical UV flip. The [cook key](../tools/assets/src/cook.rs) binds the import tool, inputs and dependency roles. | Add source-space metadata under a new version. Exercise general glTF/GLB, USD and DCC adapters, skin and collision, and selective recooking before advertising interchange. |
-| Open | [Room audio](../viewer/src/audio.rs) maps events to tones. The client paths above do not demonstrate large-world listener-relative audio or simultaneous distant GI, shadows, reflections, vegetation and particles. | Test origin shifts with stationary emitters and multiple moving observers. Keep audio and graphics outside headless dependencies. |
+| Open | [Room audio](https://github.com/crane-valley/taktvale/blob/e624b6a96c5ba1c6a8ccd094932c3199ee0c3778/viewer/src/audio.rs) maps events to tones. The client paths above do not demonstrate large-world listener-relative audio or simultaneous distant GI, shadows, reflections, vegetation and particles. | Test origin shifts with stationary emitters and multiple moving observers. Keep audio and graphics outside headless dependencies. |
 
 ## Reproduce the snapshot
 
-Run these commands at the repository root with the pinned toolchain and
+Check out `e624b6a`. Run these commands at its root with the pinned toolchain and
 the locked dependencies installed. The test selection passed on Windows
 x64 (167 library + 31 integration tests) and Linux x64 (169 + 31).
 These are CPU checks. No new GPU or DCC measurement is implied.

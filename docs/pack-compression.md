@@ -86,8 +86,8 @@ cargo run --release --locked --features build,compression --example page_cost
 cargo run --release --locked --features build,compression --example page_cost -- --layout
 ```
 
-The [comparison](../formats/pack/examples/page_cost.rs) uses the public
-mission and scene files as two products, then 1 MiB of repeated structured
+The [comparison](../formats/pack/examples/page_cost.rs) uses a public
+settlement plan and its scene as two products, then 1 MiB of repeated structured
 records and 1 MiB of deterministic noise. It checks every decode and
 changes one byte on the middle page. Each method must preserve all other
 frames. The first command reports payload bytes and timings, the second
@@ -95,7 +95,7 @@ runs the production writer, full verifier, batch and one-byte window.
 
 | Input | Raw payload | DEFLATE 1 | Zstandard 1 | Raw pack | Selected pack | Window input / decoded |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Mission and scene | 1,887 | 764 | 807 | 2,080 | 1,103 | 351 / 567 |
+| Project and scene | 14,197 | 2,636 | 2,096 | 14,368 | 2,392 | 1,144 / 8,893 |
 | Records | 1,048,576 | 156,044 | 46,686 | 1,049,184 | 47,870 | 7,017 / 65,536 |
 | Noise | 1,048,576 | 1,048,576 | 1,048,576 | 1,049,184 | 1,049,184 | 65,536 / 65,536 |
 
@@ -103,9 +103,7 @@ The comparison reuses encoder and decoder state with independent
 resets and one output copy per page. It rotates order and takes the
 median of seven measurements after a warm-up. Decode includes a byte
 comparison. No disk, seal, product hash or transport is timed here.
-The JSON files in the measurement use their repository bytes. The
-[protected rehearsal](protected-crossing.md) cooks a compact scene
-and keeps each product in a separate group.
+The JSON files in the measurement use their repository bytes.
 
 Representative records run, in microseconds for the full 1 MiB input
 and a single warm middle page. Times include the comparison described
@@ -119,31 +117,11 @@ above. Payload sizes in the first table agreed on both systems.
 
 [DEFLATE](https://www.rfc-editor.org/rfc/rfc1951.html) via
 [miniz_oxide](https://docs.rs/miniz_oxide/latest/miniz_oxide/) is a
-portable alternative and wins on byte count for the small JSON pair.
+portable alternative.
 The selected [binding](https://docs.rs/zstd-safe/latest/zstd_safe/)
-reuses the native dependency already in the [mesh codec](mesh-compression.md)
-and reduced the records further. A custom codec would add a decoder
+reuses the native dependency of the
+asset tools and reduced both inputs further. A custom codec would add a decoder
 and validation surface. Whole-stream compression would couple distant
 reads. Retain raw storage as the default. Check the actual game mix,
 memory, binary size and cold read latency before opting in. This CPU
 comparison establishes no GPU, network or device-wide advantage.
-
-## Local protected update
-
-Two local builds of Timber Crossing on each target used the same
-public inputs, the same camera edit and fresh test keys. The raw
-baseline predates the paged reader. The second build links the codec
-and includes the revised notices. Each update reuses the player and
-two groups from its own baseline, replaces group 2 and the catalog,
-and resumes the same save through tick 180.
-
-| Target | Raw installation | Paged installation | Raw update | Paged update |
-| --- | ---: | ---: | ---: | ---: |
-| Windows x64 | 3,836,717 | 4,182,504 | 1,116 | 1,049 |
-| Linux x64 | 2,378,770 | 2,530,448 | 1,116 | 1,049 |
-
-All values are local file bytes. These small assets save 67 bytes on
-the update while the complete installation grows. The comparison
-includes changes to the executable and notices. It does not isolate
-the cost of the decoder or measure a migration between formats.
-No upload or client download took place.

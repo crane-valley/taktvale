@@ -81,26 +81,6 @@ make several names share an address. A missing match is an error.
 
 ## Check a panic trace
 
-Run the [protected Timber Crossing rehearsal](protected-crossing.md#run-it)
-and check `panic_lookup` in its report. The [test](../tools/assets/tests/release/crossing_symbols.rs)
-starts the verified, updated player with a private input pipe. It closes
-the output reader, then closes the input without sending keys. The player
-panics when it tries to print the launch refusal. This exercises the
-shipping binary without adding a crash command.
-
-The test reads the loaded module base on PE64. On ELF64 it subtracts
-the verified entry address from the running program's `AT_ENTRY`.
-For the two saved x86-64 return addresses in this trace, it subtracts
-one byte to stay inside each call instruction. Use a faulting instruction
-pointer as recorded. Check the capture format before adjusting any
-caller addresses.
-
-The two adjacent frames must resolve to the output routine and its
-game caller. The test verifies their map rows, function starts and
-nonzero byte offsets. The report gives the match count and the
-`nearest_only` flag and omits the raw trace. The test depends on the
-pinned compiler's full backtrace format and linker names. Repeat the
-check with your own final signed image and crash reporter before release.
 
 ## Scope
 

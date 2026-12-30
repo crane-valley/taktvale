@@ -10,7 +10,7 @@ date: 2026-12-27
 [Windows x64](../engine-targets.md) is the only client target. Android and
 iOS may follow. The reference viewer uses wgpu and winit, which both support
 phones. The Windows client uses its own
-[Direct3D 12 RHI](../windows-renderer.md). Which path should a phone client
+[Direct3D 12 RHI](../../rhi/d3d12). Which path should a phone client
 take, and who controls graphics, audio and input on each platform?
 
 ## Decision drivers
@@ -43,8 +43,8 @@ behind it. Games call the engine interface and never a platform API.
   Do not reduce the interface to what all platforms share.
 - Bind directly to platform APIs: Vulkan and AAudio on Android, Metal and
   Core Audio on iOS, and the touch, lifecycle and storage APIs of each OS.
-- Keep wgpu as the [reference path](../languages.md#defaults) for comparison.
-  It does not ship in a product client.
+- [ADR 0005](0005-retire-old-renderers-and-samples.md) removed the wgpu
+  viewer, which this record first kept for comparison.
 - Add one platform at a time. Settle the interface with Direct3D 12 and
   Vulkan before starting Metal.
 
@@ -66,8 +66,8 @@ remains the only client target until a separate decision adds another.
   crate. Check the resolved dependency tree of each product.
 - Before accepting the Vulkan backend, run one recorded input on Windows and
   on an Android device and compare canonical results per tick.
-- Benchmark a backend against the wgpu path on the same device and scene
-  before claiming an advantage.
+- Benchmark two backends on the same device and scene before claiming an
+  advantage of one.
 
 ## Evidence
 

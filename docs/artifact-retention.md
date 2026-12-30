@@ -4,29 +4,28 @@ Keep source trees, saved games, captures, logs, proof records and published kits
 
 ## Proof runs
 
-After a successful local round, the checker calls Bazel's synchronous `clean --expunge` in that round's newly created workspace. Bazel owns the [output base and convenience links](https://bazel.build/remote/output-directories). Each round already uses a fresh workspace, so keeping the old output base would consume space without warming the next round. Rounds that compare combat or [consensus](region-consensus.md) decisions with Rust also release their private `action-target` after comparison and controls. A cleanup error fails the run before publication of `passed.json`.
+After a successful local round, the checker calls Bazel's synchronous `clean --expunge` in that round's newly created workspace. Bazel owns the [output base and convenience links](https://bazel.build/remote/output-directories). Each round already uses a fresh workspace, so keeping the old output base would consume space without warming the next round. Rounds that compare combat decisions with Rust also release their private `action-target` after comparison and controls. A cleanup error fails the run before publication of `passed.json`.
 
 The checker retains staged inputs, binaries, theorems, verdicts, rule metadata, logs and comparison data. An unsuccessful proof round requests server shutdown and keeps that round's build files for diagnosis. Setting `TAKTVALE_KEEP_PROOF_BUILD` to any value also retains intermediate files on success. Unset it to restore cleanup. The CI suite continues to use shutdown on the disposable runner. Bootstrap outputs, shared dependency caches and previous runs are outside this cleanup.
 
 ## Project commands
 
-`tools/check.sh`, the proof wrappers and `tools/viewer.sh` use the Rust
+`tools/check.sh` and the proof wrappers use the Rust
 `artifacts` CLI automatically. On Linux, keep using the [pinned environment](development.md).
 The small launcher builds in `~/taktvale-phase1/artifact-tool` outside the
 generations it inspects. The store root defaults to `~/taktvale-phase1`.
 Set `TAKTVALE_ARTIFACT_ROOT` to another existing private Linux directory
-to relocate the managed outputs. Neither the old `check-target` and
-`viewer-target` directories nor an inherited Cargo target are adopted.
+to relocate the managed outputs. Neither the old `check-target`
+directory nor an inherited Cargo target is adopted.
 
 | Linux entry point | Cargo group | Additional stage group |
 | --- | --- | --- |
 | `bash tools/check.sh quick`, locks, worker and proof commands | `check` | |
-| `bash tools/viewer.sh WORKER` | `viewer` | |
 | `bash tools/check.sh build-report ...` | `report` | |
 | [`bash tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]`](project-workflow.md#verify-your-own-edits) | `workflow` | |
 | `bash tools/check.sh package [--clean UBUNTU_BASE]` | `action` | `action` |
 | [`bash tools/check.sh package --release PROFILE PLAN [--previous REVISION INSTALL]`](release-updates.md) | `release` | `release` |
-| `bash tools/check.sh playkit CRATE [OPTIONS]` | `playkit` | `playkit` |
+| `bash tools/check.sh playkit alder-reach [OPTIONS]` | `playkit` | `playkit` |
 
 For a Windows build, use PowerShell from the repository root. Set
 `$Scratch` to an existing private local directory with room for the build.

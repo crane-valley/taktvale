@@ -141,34 +141,8 @@ from a job or computed `inline`. Each `issued` job was applied,
 `superseded` by changed inputs or `expired` through delayed delivery.
 Discarded work contributes no expansions to the committed search.
 
-### Interrupt an active route
-
-In [Cedar Run](../action/examples/cedar-run.json), copy the plan to
-`slow.json` and change only `budget.per_tick` to 1. The creature will
-still be deciding how to cross when the foresters cut down the tree.
-Use a fresh save directory.
-
-```sh
-cfg=action/examples/cedar-ownership.json
-"$party" crossing slow.json owners "$cfg" trace 3 25 --workers 2
-"$party" crossing slow.json owners "$cfg" save 8 CrossingFork --workers 1
-"$party" crossing slow.json owners "$cfg" resume CrossingFork --host dedicated --workers 2 --delivery late
-"$party" crossing slow.json owners "$cfg" resume CrossingFork --host player --workers 4 --delivery direct
-```
-
-At input 8, the old path job uses the standing tree. The accepted action
-replaces it with a log. The authority checks the full request including
-its ID, geometry stamp, endpoints, first eligible tick, budget and number
-of prior slices. It drops the obsolete answer and spends the scheduled
-quota on the replacement route. Inspect `turns[5].turn.commands` in
-the window above. Check that `navigation.superseded` is positive in a
-direct run. When every job arrives late the obsolete answer counts as
-expired instead.
-
-The original recording and the [ownership save](crossing-ownership.md)
-contain no worker state. Rebuilding a pending search from the same inputs
-lets the next host choose another schedule. The dedicated and player
-checks use loopback on a single machine.
+A saved query contains no worker state. Rebuilding a pending search from the same inputs
+lets the next host choose another schedule.
 
 ### Cross-platform checks
 
@@ -189,17 +163,7 @@ that exhausts its budget.
 | 4 | 4 | 0 | 36 |
 
 Stage 2 needed 32 slices. The late schedule expired 11 jobs and
-recomputed 11 slices with the same paths. In the one-expansion Cedar
-variant, four full reports and the input 3–27 window also matched
-across platforms. The direct run applied 102 results and computed two
-slices inline. It discarded one pre-edit job. The late run computed
-all 104 slices inline and expired 103 jobs.
-
-Each OS advanced the other host's boundary 8 save to 9. Both files had
-SHA-256 `83f4ec43ad87f86239242adad080d811eb5d8e2214751afa8221a4d7cb1c8fc1`.
-Resuming 239 turns with a Windows player host or a Linux dedicated host
-preserved the uninterrupted ownership tip
-`6a3ec80fefe8556ccdb6d4c790261c59a73c23140f465657257693b98d5847d9`.
+recomputed 11 slices with the same paths.
 These are correctness checks. The extra snapshot and queue costs have
 not been benchmarked.
 
@@ -226,8 +190,6 @@ Run the [worker tests](../action/tests/route_workers.rs) with
 `cargo test --frozen --manifest-path action/Cargo.toml --test route_workers`.
 These checks compare local rebuilds with full reconstruction, swept clearance
 with capsule placement and path lengths with breadth-first search.
-[Timber Crossing](timber-crossing.md) uses the same search for a moving
-creature. Replay the four recorded participants, inspect both geometry
-changes and resume with a pending search. The [wider acceptance
+The [wider acceptance
 scene](engine-targets.md#cross-platform-acceptance-scene) also calls
 for scheduling and long-run checks.

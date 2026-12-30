@@ -65,13 +65,12 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/check.sh localize ...` | [Export translation work, render grammar and page previews, and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
 | `tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]` | [Edit, replay, recover and undo on two projects](project-workflow.md). Run `workflow kits` on Windows x64 for the eight reference installations or [verify your own edits](project-workflow.md#verify-your-own-edits) with three installations per selected game. |
 | `tools/check.sh package [--clean UBUNTU_BASE]` | [Build the action archive and verify its installation](action-package.md#build-and-check) |
-| `tools/check.sh playkit viewer [OPTIONS]` | [Build and verify a playable kit](play-kit.md#build-and-verify) |
+| `tools/check.sh playkit alder-reach [OPTIONS]` | [Build and verify a playable kit](alder-player.md#make-a-kit) |
 | `tools/phase1.sh probes` | [Bootstrap witnesses](probes.md), including two independent builds |
 | `tools/contact.sh` | [Core isolation and short transfers](contact.md) |
 | `tools/movement.sh` | [Paired motion](movement.md) against literal unit steps |
 | `tools/room.sh` | [Streaming worker, replay and history](replay.md) and the completion witness |
-| `tools/viewer.sh WORKER` | [Play, edit and replay](viewer.md) on WSLg or Linux with X11 and Vulkan |
-| `tools/check.sh accept WORKER` | [Fixed-seed comparisons and timing](viewer.md#latency) on an idle machine |
+| `tools/check.sh accept WORKER` | Fixed-seed comparisons and timing on an idle machine |
 | `tools/check.sh combat` | [Stationary combat](combat.md), Rust replay comparison and two proof regressions |
 | `tools/check.sh all` | All nine executables, two fresh builds, identical artifacts and proof settings, all negative controls |
 
@@ -101,20 +100,18 @@ The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-la
 In a native checkout, inspect a failing root with the same toolchain. For example, with a populated Windows cache run the following commands.
 
 ```powershell
-cargo tree --frozen --manifest-path viewer/ridgewater/Cargo.toml --depth 0
-cargo test --frozen --manifest-path viewer/ridgewater/Cargo.toml --all-targets
+cargo tree --frozen --manifest-path viewer/alder-reach/Cargo.toml --depth 0
+cargo test --frozen --manifest-path viewer/alder-reach/Cargo.toml --all-targets
 ```
 
-For an intended dependency change, update each affected consumer with `cargo tree --offline --manifest-path PATH --depth 0` when the cache permits. Review each lock diff, check the [third-party inventory](../THIRD_PARTY_NOTICES.md) and rerun the frozen checks. Register new or moved roots in the checker. Test the product on its actual target and features, including the [kit](ridgewater-kit.md#build-and-exercise-the-archive) where applicable.
+For an intended dependency change, update each affected consumer with `cargo tree --offline --manifest-path PATH --depth 0` when the cache permits. Review each lock diff, check the [third-party inventory](../THIRD_PARTY_NOTICES.md) and rerun the frozen checks. Register new or moved roots in the checker. Test the product on its actual target and features, including the [kit](alder-player.md#make-a-kit) where applicable.
 
 The existing Linux `ci` command compares the proposed merge's tracked Cargo manifests and lockfiles with the reviewed inventory. On a pull request it resolves all roots when a manifest, lock, Cargo configuration, toolchain selection, checker or verification workflow changes. It uses both sides of renames. Scheduled and manual verification resolve all roots. Documentation-only pull requests keep the fast path. The local command uses the reviewed list so it also works on source snapshots without a usable Git index.
 
 The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, Windows process budget, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
 
-The job also runs the [protected Timber Crossing update](protected-crossing.md)
-on full checks and pull requests touching its release inputs. An unrelated
-lockfile refresh still checks all dependency trees and the small release
-fixture without rebuilding the optimized game. Desktop checks stay local.
+An unrelated lockfile refresh still checks all dependency trees. Desktop
+checks stay local.
 
 Dependency resolution does not check Rust inclusions, generated files, target-specific compilation, packaging or runtime behavior. The [build boundary](engine-foundation.md#build-inputs-and-dependents) describes the remaining checks.
 

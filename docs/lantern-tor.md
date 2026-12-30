@@ -4,9 +4,6 @@ This local Phase 4 experiment adds a versioned 3D ruleset beside the 2D
 samples. The existing replays, worker bytes and proofs keep their meanings.
 No rendering result enters the simulation. All gameplay quantities use integers.
 
-[Play the room](lantern-player.md) on Windows or Linux. Record an input route,
-capture the contact at tick 134 or compare two sets of nine images.
-
 ## Reproduce the route
 
 From `action`, use the Rust CLI to replay the [editable scene](../action/examples/lantern-tor.json)
@@ -56,14 +53,10 @@ $scene = $placed.scene | ConvertTo-Json -Depth 12 -Compress
 $scene | taktvale --read-only room3 run
 $scene | taktvale --read-only room3 inspect 134
 $feet = $placed.world.final_feet
-taktvale-3d --wind gale wind world-probe $placed.world.end_tick @feet
 ```
 
 All 306 inputs keep their local tick numbers. Expect the same step at 28,
-wall at 134 and three pickups. The optional [wind diagnostic](wind.md#probe-a-long-running-world)
-samples the final feet at world boundary `"4294967600"`. Only the last command
-uses the viewer binary. To capture the placed room, save `$scene` as UTF-8
-without a BOM and pass it to the [player](lantern-player.md#play-and-record).
+wall at 134 and three pickups.
 
 The response includes the source layout ID, the translated scene and its
 ordinary `run` report. Subtract `world.translation_units` from absolute

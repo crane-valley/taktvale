@@ -3,49 +3,7 @@
 Set `rules` to 3 on an encounter or expedition mission. Keep the moves
 and add a `phases` object to `boss`. The same combat code runs in
 [the CLI](bellback.md), [MCP](mcp.md), a player host and a dedicated
-server. To try it in a game first, use the High Water variation below.
-
-## Film the change
-
-In a Windows x64 [campaign kit](campaign-kits.md), start in the folder
-containing the player. Use a new location for each output.
-
-```powershell
-$p = '.\taktvale-bellback.exe'
-& $p road new '../High Water' --phases
-& $p road check '../High Water'
-$last = @('--campaign', '../High Water', '--route', 'wharf,cedars,lighthouse')
-& $p @last plan
-& $p @last inspect rising-water
-& $p @last shot breakwater '../Breakwater.png'
-& $p @last clip-plan '../High Water/rising-water.json'
-& $p @last clip '../High Water/rising-water.json' '../Waves'
-& $p clip-check '../Waves'
-```
-
-This creates the [Low Tide starter](campaign-drafts.md) with the
-[High Water changes](../viewer/bellback/examples/low-tide/high-water.json)
-already applied. The lighthouse mission is the only chapter with new
-combat rules. The new scene enables attack indicators. Its two new shots
-replace `signal` and `gate`. The draft's three files are yours to edit. To take over a seat, use the
-[playable handoff](campaign-drafts.md#hand-off-for-play) with the
-High Water paths.
-
-In `campaign.json`, find the mission for `lighthouse`. Its guardian has
-1,620 HP. The opening alternates a sweep and a crash. A ripple becomes
-available at 1,160 HP. A second change at 540 HP leads with a crash.
-
-| Shot | Event | First visible boundary | HP on selection | Camera boundary |
-| --- | --- | ---: | ---: | ---: |
-| rising-water | phase_one | 1,607 | 960 | 1,703 |
-| breakwater | phase_two | 2,217 | 284 | 2,296 |
-
-These numbers describe the included guide on all three paths to the
-lighthouse. The party can reduce HP further between crossing a threshold
-and the next selection. Try changing the second threshold to 1,159. The
-guide crosses both before the next attack. Inspect `plan` again.
-`rising-water` now reports `missing_event` and `breakwater` moves to 1,686.
-Choose a new camera offset in `scene.json` if you retime a move.
+server.
 
 ## Try the standalone encounter
 
@@ -104,12 +62,6 @@ begins on input 1,550 with 741 HP. Defeat is recorded on input 2,216.
   appears after the first rules 3 selection. It records the phase
   (zero for the opening), its first encounter input `since`, HP at that
   point and the zero-based turn within that phase.
-- The player exposes local expedition boundaries in
-  `take.boundaries.phases`. The four event names are `phase_one`,
-  `phase_two`, `phase_three` and `phase_four`. A shot anchors to the
-  boundary **after** the first input of the new wind-up. It follows the
-  phase even if an edit changes the selected move. A glow or a camera
-  cut cannot advance the simulation.
 - Rules 3 use the [compound movement](bellback-collision.md) of rules 2.
   Existing scripts, saves and recordings keep their rules and canonical
   bytes. The phase plan participates in the mission identity. A changed

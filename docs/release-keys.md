@@ -71,7 +71,7 @@ Keep input directories immutable to all writers throughout checking,
 auditing, updating and launching. The signed catalog must match the
 exact selected profile. A launch requires a verified, encrypted
 installation and a player that implements
-the [private launch protocol](protected-crossing.md#what-ships).
+the private launch protocol.
 The tool runs the exact installed player with the installation as its
 working directory. It passes the revision, public key and content key
 through a new pipe, closes the pipe and waits for the exit status.
@@ -162,7 +162,6 @@ This local tool does not implement a trust distribution protocol such as
 [The Update Framework](https://theupdateframework.github.io/specification/latest/).
 The broker is responsible for freshness, authorization and custody.
 
-Run the release tests and the [game rehearsal](protected-crossing.md).
-They use disposable keys and check altered envelopes, role confusion,
+Run the release tests. They use disposable keys and check altered envelopes, role confusion,
 withdrawn trust, changed profiles, reconstruction and a new generation.
 They do not exercise an external vault or store.

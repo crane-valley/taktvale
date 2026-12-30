@@ -77,9 +77,7 @@ Use a locked binary on x86-64 Linux GNU or Windows MSVC. The optional
 `features` array adds Cargo features to the defaults for both metadata
 and compilation. Use up to 16 distinct names of 1–64 ASCII letters,
 digits, underscores or hyphens, starting with a letter, digit or underscore.
-For example, the [protected game rehearsal](protected-crossing.md)
-selects `"bin": "taktvale-crossing-protected"` and
-`"features": ["protected-player"]`. Review the selected binary and all
+Review the selected binary and all
 its features as trusted code.
 
 For [independent page compression](pack-compression.md), compile the

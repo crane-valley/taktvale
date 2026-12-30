@@ -2,11 +2,13 @@
 
 [Foundation](engine-foundation.md#remove-dependencies-and-qualify-the-workflow) · [Replay](project-operations.md) · [Write approval and recovery](project-recovery.md) · [Build directories](artifact-retention.md#project-commands)
 
-Run `workflow kits` on Windows x64 to test both Emberford and Alder Reach.
-It builds the tools, edits copies of the two projects, diagnoses the changes,
-kills a test writer during publication and checks eight freshly extracted
+Run `workflow kits` on Windows x64 to test Alder Reach end to end.
+It builds the tools, edits copies of the project, diagnoses the changes,
+kills a test writer during publication and checks four freshly extracted
 ZIP installations. The last pass selects the original revision. Keep the
-edited worlds for comparison.
+edited worlds for comparison. Emberford joins this run again once it has
+a player. Until then, check its edits with [project operations](project-operations.md)
+and its saves with [project recovery](project-recovery.md).
 
 The [runner](../tools/check/src/bin/project-workflow/main.rs) calls the
 existing products as subprocesses. It reaches the same parser, writer,
@@ -30,7 +32,7 @@ project, store or approval can be supplied on the command line.
 
 For Windows, build the [managed launcher](artifact-retention.md#project-commands)
 to set `$Artifacts` and `$Scratch`. Set `TAKTVALE_DXC` to the Windows SDK
-x64 shader compiler as for the [expedition kit](play-kit.md#cooked-expedition).
+x64 shader compiler as for the [settlement kit](alder-player.md#make-a-kit).
 Run these commands from the repository root.
 
 ```powershell
@@ -69,12 +71,12 @@ build targets. Review retained products and evidence separately.
 
 ## Verify your own edits
 
-Use `--edits FILE` to try your changes together on one or both projects.
-Each selected game gets a fresh base, a single edited revision and an undo.
-Start with [the example](workflow-edits.json). It changes a strike and the
-second camera in Emberford, then the last wait and the second camera in
-Alder Reach. Keep your copy outside the checkout. Commands below use
-the setup in [Run the comparison](#run-the-comparison).
+Use `--edits FILE` to try your changes together.
+The run gets a fresh base, a single edited revision and an undo.
+Start with [the example](workflow-edits.json). It changes the last wait
+and the second camera in Alder Reach. Keep your copy outside the
+checkout. Commands below use the setup in
+[Run the comparison](#run-the-comparison).
 
 On Windows, copy the example once and edit the copy as needed.
 
@@ -110,7 +112,7 @@ bash tools/check.sh workflow portable "$parent/results" --edits "$parent/edits.j
 ### Describe a change
 
 Supply a UTF-8 JSON object of at most 64 KiB with `version` set to `1`.
-List each selected game once in `projects`. A project contains `game`,
+List the game once in `projects`. A project contains `game`,
 `changes` and optionally `expect` and `expect_event`. Omit both expectations
 on the first run if you need to review the differences. The runner
 rejects duplicate keys, missing paths and stale values before creating
@@ -127,39 +129,36 @@ check after the native compilers have prepared the inputs.
 }
 ```
 
-* Choose 1–64 distinct fields per game. Use slash-separated object keys
+* Choose 1–64 distinct fields. Use slash-separated object keys
   and zero-based array indices. Keys use ASCII letters, digits, `_` and
   `-`. Each path must already exist. A replacement checks the exact
   `from` value before assigning a different `to` value of the same
   JSON type (number, string or boolean). Unknown fields and stale edits
   stop the run. The game readers still enforce their own formats.
-* `/source` selects the [mission](../action/examples/emberford.json) or
-  [brief](../action/examples/hearthstead.json). `/view` selects the
-  [scene](../viewer/bellback/examples/trail.json) or
-  [cameras](../viewer/cameras/hearthstead.json). For the expanded
-  settlement map, read `alder-reach/base/source.json` from a previous
-  run. These paths address JSON fields. The request cannot name a
-  store, executable, approval or list of files to ignore.
-* To use an authored mission or brief, replace the entire `/source`
+* `/source` selects the [brief](../action/examples/hearthstead.json).
+  `/view` selects the [cameras](../viewer/alder-reach/cameras/hearthstead.json).
+  For the expanded settlement map, read `alder-reach/base/source.json`
+  from a previous run. These paths address JSON fields. The request
+  cannot name a store, executable, approval or list of files to ignore.
+* To use an authored brief, replace the entire `/source`
   object in one change. Put the original object in `from` and the full
   proposed object in `to`. Keep each object inline. This permits edits
   such as appending a brief step. An omitted settlement map selects the
   original map. Do not mix this replacement with other source edits.
   View edits can accompany it. Both sources count toward the 64 KiB
   request limit and the recorded digest covers both.
-* Source changes must finish the expedition with a win or replay the
-  settlement plan and change the trace. For each source replacement, the
+* Source changes must replay the settlement plan and change the trace.
+  For each source replacement, the
   runner restores just that field and compares this control with the
   edited replay using both readers. It requires a changed input, event,
   visible first state difference, visible final field or completed
-  length. A map, wildlife or state digest alone is insufficient.
+  length. A map or state digest alone is insufficient.
   `visible_field_at_end` names a differing field in the final views.
   It does not identify when that field changed. If restoring one field
   alone would invalidate the source, replace the whole `/source` object
   in one change. The runner then verifies its combined effect.
-  All shots must resolve. The runner interrupts the first
-  encounter transition or an intermediate settlement delivery. Keep
-  enough play on both sides for recovery. An unchanged map can still
+  All shots must resolve. The runner interrupts an intermediate
+  delivery. Keep enough play on both sides for recovery. An unchanged map can still
   have different inputs. A view-only edit must preserve play and recovery.
 * Each shot camera field must affect the resolved camera. The runner
   reverts just that field with the other edits still applied and asks
@@ -211,9 +210,8 @@ arrays in `base`, `edited`, `undo` order.
 | `kit` | Edited ZIP path relative to the artifact root (`$Scratch` above), SHA-256 and changed installation files, or `null` in portable mode |
 | `undo` | Empty `changed_files` and, for kits, empty `kit_changed_files`. Portable runs report `null` for the latter. |
 
-For the example, expect strike damage 35 → 33 at boundary 1232 and
-a wait of 600 → 720 at boundary 83. A Windows kit run verifies six
-installations for two games or three for one game. Combined edits must
+For the example, expect a wait of 600 → 720 at boundary 83. A Windows
+kit run verifies three installations. Combined edits must
 change exactly the union of the two [package sets](#check-package-changes).
 Undo compares every case file and installed file by name and digest.
 Before publishing a report the runner checks retained kits, archives
@@ -231,59 +229,44 @@ reviewed summaries. Use a fresh output directory after a failure.
 ## Read the evidence
 
 Without `--edits`, the version 1 report remains the reference for the
-independent trials. Only the fixed eight-installation run qualifies.
+independent trials. Only the fixed four-installation run qualifies.
 
-Each game has four cases. The camera and rule edits start independently
+There are four cases. The camera and rule edits start independently
 from the same base. Each revision stores its source and view under the
 SHA-256 of their compact JSON. This local key is separate from the
 replay revision and product IDs. Undo reads the first revision by ID.
 The runner checks every revision's bytes again after the last case.
 
-| Project | Camera edit | Rule edit | First observed difference |
-| --- | --- | --- | --- |
-| Emberford | Move the trailhead azimuth from −95° to −94° | Reduce crash damage from 35 to 34 | Input 1231 changes the first strike damage at boundary 1232. The final state can still agree. The history must differ. |
-| Alder Reach | Widen the fireside field of view from 38° to 39° | Raise the hearth timber cost from 1 to 2 | The map changes at boundary 0. Receipt `[1,1,9]` first changes at input 70, from a move to a timber harvest. The plan grows from 83 to 85 inputs. |
+| Camera edit | Rule edit | First observed difference |
+| --- | --- | --- |
+| Widen the fireside field of view from 38° to 39° | Raise the hearth timber cost from 1 to 2 | The map changes at boundary 0. Receipt `[1,1,9]` first changes at input 70, from a move to a timber harvest. The plan grows from 83 to 85 inputs. |
 
-The settlement comparison first expands the implicit map in the
+The runner first expands the implicit map in the
 [brief](../action/examples/hearthstead.json) and checks that the resulting
 plan is identical. Use the 83-input project brief here. The built-in
 64-input settlement sample is a separate fixture. The runner verifies
 the initial map difference and the independently reported input and event
 changes by inspecting the last matching transition at 70 and the new
 receipt at 71.
-The expedition checks the last matching prefix and the first affected
-strike. The full CLI and the two [dedicated readers](product-boundaries.md)
+The full CLI and the [dedicated reader](product-boundaries.md)
 must return identical reports and exit codes. Since both readers share
 rules, the [replay checks](../tools/check/src/bin/project-workflow/replay.rs)
-also require the four reference traces.
+also require the reference traces.
 Review the first divergence and the native control before accepting
 any deliberate change to a reference trace. A new local MCP server must
 return the same complete single-source check.
 
-Compare the common product with the display product separately. Emberford
-cooks and checks `journey.tvx` and `scene.tvv`, rejects a stale journey ID,
-and compares editable and cooked playback plans. Alder Reach compares the
-two compilers' plans and resolves the final settlement cameras. Its kit
-ships editable inputs. The common plan in the evidence is a comparison
-artifact. All cases use the real headless players. They require no GPU.
-The resolved focal length and trailhead orientation must match the
-selected inputs within `1e-5` for the floating-point projection and
-basis. All comparisons of file contents, states and traces are exact.
-
-The [range check](cooked-ranges.md) also cooks the settlement plan and
-checks its map, final state and history. In both games it builds a separate
-`inputs.tvspan`, checks the receipt against the actual file and reads the
-input at the comparison point above. The record must match both project
-readers. A camera edit and undo keep the original index ID. A rule edit
-changes it, even when the selected operation happens to be identical.
-Each case records the product, index, position and page size under
-`measurements[game][i].measurements.range` in the report. The optional
-artifacts stay outside the shipped kits and the original game comparison
-digest.
+Compare the common product with the display product separately. The
+runner compares the two compilers' plans and resolves the final
+settlement cameras. The kit ships editable inputs. The common plan in
+the evidence is a comparison artifact. All cases use the real headless
+player. They require no GPU. The resolved focal length must match the
+selected input within `1e-5`. All comparisons of file contents, states
+and traces are exact.
 
 ## Interrupt and recover
 
-For each case a native party or settlement process advances an uninterrupted
+For each case a native settlement process advances an uninterrupted
 control. The common writer must preview exactly that target. Only this
 test approves writes on the new fixture worlds. The pause points exist
 in the action library's test executable. The production CLI has no fault
@@ -292,16 +275,11 @@ the lock. If that probe hangs, fail after 15 seconds and reap both
 processes. After observing contention, kill and reap the writer before
 preserving the whole directory.
 
-The fixed reference uses these interruption points.
-
-* **Emberford.** Start at 900 and interrupt after the selector switches
-  to 902. On reopen the encounter is active. The wildlife clock reads
-  901 and combat reads 1. Reject the old grant as `stale_position`.
-* **Alder Reach.** Start at input 37, publication 55. Stop after delivery
-  of `[2,1,12]` at publication 56. The input cursor is still 37.
-  Reject the old grant as `approval_mismatch`. Review a fresh proposal
-  bound to the original directory. Only the acknowledgement is left.
-  Its commit must preserve every receiver digest at publication 57.
+The fixed reference starts at input 37, publication 55. It stops after
+delivery of `[2,1,12]` at publication 56. The input cursor is still 37.
+Reject the old grant as `approval_mismatch`. Review a fresh proposal
+bound to the original directory. Only the acknowledgement is left.
+Its commit must preserve every receiver digest at publication 57.
 
 Reopen the preserved copy without repairing it. Complete the remaining
 work on the disposable original. Compare tip, ordinal, clocks, receipts,
@@ -309,9 +287,9 @@ state and trace with the control. Reread the selection in another process.
 Compare every final store path and file digest against uninterrupted
 play. The report records the SHA-256 of that sorted inventory.
 The requester remains unknown. On undo, probe the edited world with the
-older input. The fixed runs require `mission_mismatch` for the expedition
-and `past_target` for the settlement. Other edits can also produce
-`map_mismatch` or `history_mismatch` when the stored boundary is in range. Earlier case files must stay byte-identical.
+older input. The fixed run requires `past_target`. Other edits can also
+produce `map_mismatch` or `history_mismatch` when the stored boundary is
+in range. Earlier case files must stay byte-identical.
 
 ## Check package changes
 
@@ -322,34 +300,29 @@ the relevant data products and the installed playback receipt. Compare
 the complete set of files against the base. An extra, missing or
 unexpectedly changed file fails the run.
 
-| Change | Emberford | Alder Reach |
-| --- | --- | --- |
-| Camera | `scene.json`, `scene.tvv`, `Start.cmd`, `Play.cmd`, `kit.json` | `cameras.json`, `kit.json` |
-| Rule | `journey.tvx`, `Start.cmd`, `Play.cmd`, `kit.json` | `settlement.json`, `kit.json` |
-| Undo | All file names and contents must match | All file names and contents must match |
+| Change | Installed files that differ |
+| --- | --- |
+| Camera | `cameras.json`, `kit.json` |
+| Rule | `settlement.json`, `kit.json` |
+| Undo | None |
 
-Both expedition launchers pin both product IDs. Compare installed bytes
+Compare installed bytes
 across cases. Archive metadata can vary. See `measurements` for the path
 and SHA-256 of each ZIP and `files.json` for the complete kit inventory.
 
 ## Reference check
 
-On the two fixtures from `39a9c1f`, each expedition kit had 153 files
-and each settlement kit had 159. The rule edit left the expedition's
-final state unchanged but changed its trace. It changed the settlement's
-last publication from 124 to 127. Undo reproduced every installed byte.
-The expedition's recovered store matched all three control files and the
-settlement's matched all 102.
+On the fixture from `39a9c1f`, each settlement kit had 159 files. The
+rule edit changed the last publication from 124 to 127. Undo reproduced
+every installed byte. The recovered store matched all 102 control files.
 
 The comparison regenerated these products in each case. Only the rule
 edit changed the common product. Only the camera edit changed the view.
 
 | Product | Base bytes | Camera edit | Rule edit | Undo |
 | --- | ---: | ---: | ---: | ---: |
-| Emberford journey | 2,739 | 2,739 | 2,739 | 2,739 |
-| Emberford view | 404 | 404 | 404 | 404 |
-| Alder Reach plan | 5,227 | 5,227 | 5,292 | 5,227 |
-| Alder Reach camera input | 392 | 392 | 392 | 392 |
+| Plan | 5,227 | 5,227 | 5,292 | 5,227 |
+| Camera input | 392 | 392 | 392 | 392 |
 
 Compare `games_sha256` between reruns for a quick check. It covers the
 per-case game evidence, including the first resolved camera in version 1.
@@ -380,8 +353,8 @@ GPU. Product lengths count bytes emitted for verification. The changed
 file sets describe invalidations. The runner deliberately regenerates
 unchanged data to check it.
 
-The [independent trials](agent-trials/projects/README.md) use this run
-as a control. The [audit command](agent-trials/projects/reproduce.md#check-a-closed-attempt)
+The [independent trials](agent-trials/projects/README.md) used an earlier
+version of this run with both games as a control. The [audit command](agent-trials/projects/reproduce.md#check-a-closed-attempt)
 replays submitted inputs and recovers a fresh copy of each interrupted
 world. Review the journal, decisions and archive members separately.
 Power loss, live server migration and visual image quality remain

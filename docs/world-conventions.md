@@ -246,8 +246,7 @@ integer placement plus local detail for high-precision authoring.
   motion and audio.
 * Use top-left pixel coordinates, +Y down, pixel centers at half integers.
   The [D3D12 clip range](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_rasterizer_desc)
-  is 0 ≤ z ≤ w with depth clipping. The forest baseline uses forward depth,
-  clear 1 and less-or-equal. Declare near/far, compare, bias sign, shadow
+  is 0 ≤ z ≤ w with depth clipping. Declare near/far, compare, bias sign, shadow
   test, depth reconstruction and pyramid reduction per projection. For
   conservative farthest-depth occlusion use max under forward depth, min
   under reversed depth. Test uncovered samples, grazing geometry and
@@ -263,7 +262,6 @@ integer placement plus local detail for high-precision authoring.
   A static view across a pure origin shift has zero motion. Preserve valid
   history through representable shifts. Reset invalid regions or the view
   on disocclusion, cut, seek, lost resources or incompatible frame changes.
-  Follow the [temporal tests](windows-renderer.md#hdr-and-temporal-history).
 
 [Large-world rendering alternatives](https://dev.epicgames.com/documentation/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)
 include split floats and tile plus offset representations. Start with

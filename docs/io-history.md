@@ -31,7 +31,6 @@ Use the [Linux environment](development.md) and run `bash tools/check.sh all`. T
 # Set worker to the absolute path of run-1/worker in the printed evidence directory.
 bash tools/check.sh test-worker "$worker"
 bash tools/check.sh accept "$worker"
-bash tools/viewer.sh "$worker" --check
 ```
 
 ## Recorded run

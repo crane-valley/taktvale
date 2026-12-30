@@ -9,26 +9,16 @@ can replace a cloak or stream a finer tree without changing that fight.
 
 This is a product goal. The sections below specify acceptance for new work.
 The repository currently has several independent formats and experiments.
-The [runtime JSON inventory](runtime-json.md) traces the remaining reads
-and separates startup, progress and live traffic.
 
 | Available now | What it establishes | What remains open |
 | --- | --- | --- |
 | [Cook keys](../tools/assets/COOK-KEY.md), [impact](../tools/assets/COOK-IMPACT.md) and [range planning](../tools/assets/README.md#verify-selected-byte-ranges) | Identity, invalidation and selective verified retrieval | A key is a recipe identity. It cannot prove that a product exists, is valid or runs. |
-| [Fir Creek pages](mesh-compression.md) and [direct queue measurements](forest-timing.md#streaming-on-the-direct-queue) | Real meshes, texture mips, portable decoding, bounded uploads and a measured size versus latency trade-off | Keep the TVF contracts. They do not define the layout of a simulation product. |
-| [Fir Creek client](forest-cook.md) | Binary pack tables, scene and effects, precomputed layout and terrain. A paired command checks upload bytes and measures CPU preparation on the same scene. | A larger local product. Independent site cooks can differ across targets. Ship one verified site with its library. |
-| [Compound physics](../physics/compound/COOK.md) | Cook the shared movement rig and two presentation rigs at build time. Resolve parts, materials and joints to numeric slots. | The executable embeds these small rigs. A standalone encounter or expedition cannot replace them independently. |
-| [Encounter cook](../formats/encounter/README.md) | A four-seat hunt from checked binary tables, incremental rebuild, selective retrieval and per-input comparison with JSON on both hosts | A local headless product. Campaign packages, host negotiation and production delivery are separate steps. |
-| [Cooked expedition](../formats/expedition/README.md) | A complete four-seat journey or a saved prefix. One portable product supports a standalone verifier and the native player. Both save formats and the binary path index events during verification. | A bounded whole file. Each edit to shared data recooks the expedition. Presentation edits only need a new [view](cooked-views.md). |
-| [Cooked ranges](cooked-ranges.md) | A pinned directory for selected Emberford turns, Alder Reach operations and common or display sections of a portable game | Local read-only queries. Admission still checks the complete product. Asynchronous streaming, residency and GPU upload require separate evidence. |
-| [Cooked campaign](../formats/expedition/CAMPAIGN.md) | A branching route graph, shared mission ranges, delta updates and progress exchange with the native player | Bounded whole-file validation. Presentation stays outside the shared product. |
-| [Portable game](portable-games.md) | A single file binds the shared campaign and client scene by independent full digests. A headless tool can recover the exact shared bytes. | The player accepts JSON or [TVVIEW01](cooked-views.md). Older players need the JSON section. Assets and executable code come from a compatible player. |
+| [Compound physics](../physics/compound/COOK.md) | Cook the shared movement rig at build time. Resolve parts, materials and joints to numeric slots. | The executable embeds this small rig. No product can replace it independently. |
 | [Emberford](../action/src/frontier.rs) and [Bellback](../action/src/hunt/transcript.rs) | Deterministic commands, events and versioned replay evidence | History encoding still uses JSON. Asset cooking and changing history encodings are separate decisions. |
 
-The [recording example](../formats/encounter/README.md#use-a-recording-in-existing-tools)
-takes a binary encounter through a mid-fight save, a four-seat loopback
-session and a visual check. It deliberately exports the existing recording
-format so today's tools can replay the same accepted inputs.
+Earlier trials cooked an encounter, an expedition, a campaign and a forest
+site. No remaining game read those products, so [ADR 0005](adr/0005-retire-old-renderers-and-samples.md)
+removed them. Their results stay in the history at `dad65e3`.
 
 ## Author once, build by use
 
@@ -243,7 +233,7 @@ tail latencies where there are enough samples.
 | Traverse a forest and revisit a page under pressure | Physical and decoded bytes, queue delays, first useful mip, CPU and GPU time, p50/p95/p99 frame time, VRAM, peak staging, stalls, pop-in, reference images and motion |
 | Load a damaged range or incompatible product | Stable nonzero error, no partial activation or unbounded allocation, previous revision usable, retry from a verified copy |
 
-A smaller archive can take longer to use. In the [81-page mesh exercise](mesh-compression.md#reproduce-the-checks)
+A smaller archive can take longer to use. In an 81-page mesh exercise
 warm reads took 9.42 ms raw and 20.40 ms compressed on the measured system.
 Keep capacity and latency decisions separate. Change defaults only when the
 target workload improves within its memory, quality, compatibility and

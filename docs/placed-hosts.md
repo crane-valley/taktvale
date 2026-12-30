@@ -70,8 +70,6 @@ own terminal, using a free local port and new output paths.
 
 ```sh
 taktvale-party frontier create private --resume entry.json
-taktvale-3d frontier host 4252 2 --record red.json --world private
-taktvale-3d frontier join 4252 1 --record blue.json --resume entry.json
 ```
 
 Alternatively, use `taktvale-party frontier serve 4253 2 run --world private`
@@ -81,10 +79,6 @@ for seat 1. On restart, all guests need the same placement and a
 prefix that the host can verify. A guest may be behind. A recording
 made from the player window covers the turns that the view has applied.
 Reopen and inspect the host directory for the committed boundary.
-
-Use [Bellback with a world checkpoint](bellback-world.md) to play
-from an exported prefix, compare edited inputs, join the same party
-or capture an event with both clocks in the report.
 
 ## Data contract
 
@@ -98,8 +92,7 @@ or capture an event with both clocks in the report.
   even if the commands match.
 - For an existing local-only reader, use the checkpoint's
   `expedition` field as a separate copy. That projection loses placement
-  and world time. The two `taktvale-3d` party commands above retain the
-  placement. Rendering still uses the bounded local valley and arena.
+  and world time.
 - The 73-byte greeting and 32-byte synchronization fields retain their
   sizes. For a placed session the mission field is SHA-256 of
   `taktvale-emberford-party-placed-v1`, a zero byte, the original 32-byte
@@ -128,7 +121,5 @@ lab, rejoin, extension, retries, a plain save and invalid envelopes.
 [Storage tests](../action/src/frontier/crew/store/tests.rs) interrupt a
 placed host before selection, after selection and after sending a turn,
 then recover and reconnect a guest. [Network tests](../action/src/frontier/crew/tests.rs)
-reject a different anchor, first tick and unplaced identity.
-[View tests](../viewer/src/expedition/frontier/coop.rs) check the player
-mirror and the resulting file. These checks do not measure LAN latency,
+reject a different anchor, first tick and unplaced identity. These checks do not measure LAN latency,
 authenticate players or simulate a power cut.

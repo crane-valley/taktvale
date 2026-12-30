@@ -1,7 +1,7 @@
 # Direct and relayed play
 
-Use the [player guide](../viewer/examples/playkit/ONLINE.md) for invitations,
-joining, controls and restarts. The [dedicated server guide](../viewer/examples/playkit/ONLINE-SERVER.md)
+Use the [player guide](../viewer/alder-reach/examples/playkit/ONLINE.md) for invitations,
+joining, controls and restarts. The [dedicated server guide](../viewer/alder-reach/examples/playkit/ONLINE-SERVER.md)
 covers deployment without a client. Both guides ship as `START-HERE.md` in
 their respective archives.
 
@@ -28,15 +28,15 @@ provisioning time. The default room issues player invitations only.
 ## Install and invite
 
 Build the Windows x64 play kit with the [managed launcher](artifact-retention.md)
-and the [Windows shader toolchain](bellback-stage.md). Use a new key for
+and the [Windows shader toolchain](native-stage.md#build-and-check). Use a new key for
 each archive. The Windows packaging tool uses the SDK. The extracted server does not.
 
 ```powershell
 $env:TAKTVALE_BUILD_LANE = "online"
 $env:TAKTVALE_STAGE_KEY = "players-01"
-& $tool project $base . playkit bellback --online
+& $tool project $base . playkit alder-reach --online
 $env:TAKTVALE_STAGE_KEY = "host-01"
-& $tool project $base . playkit bellback --online-server
+& $tool project $base . playkit alder-reach --online-server
 ```
 
 On Linux x86-64 use the native headless artifact for a dedicated server
@@ -44,7 +44,7 @@ or a reachable relay.
 
 ```sh
 TAKTVALE_BUILD_LANE=online TAKTVALE_STAGE_KEY=host-01 \
-  bash tools/check.sh artifacts project "$HOME/taktvale-phase1" . playkit bellback --online-server
+  bash tools/check.sh artifacts project "$HOME/taktvale-phase1" . playkit alder-reach --online-server
 ```
 
 The server payload contains one executable, notices, license texts, the

@@ -10,7 +10,6 @@ than the live encounter.
 - [Asset and runtime contract](DESIGN.md)
 - [Binary cooking, runtime tables and measurements](COOK.md)
 - [Ashwing physics asset](examples/ashwing.physics.json) with 11 bodies, 20 shapes and 10 joints
-- [Bellback replay diagnostic](../../tools/collision-lab/README.md)
 
 ## Try it
 
@@ -106,9 +105,6 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 ```
-
-Run the [anchor comparison](../../tools/collision-lab/README.md#compare-world-placements)
-to move recorded poses and recovery trials across the address range.
 
 The tests cover model bindings, malformed input, damaged parts, translated
 scenarios near both world limits, closed region seams, eight-cell duplication,

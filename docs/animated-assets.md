@@ -178,12 +178,9 @@ its motion. Inspect the actual keys before changing a tolerance.
 
 ## Design boundaries
 
-The [OBJ scenery path](scenery-import.md#input-contract) partitions
-static geometry and preserves UV cuts. The forest pack has its own input
-contract. Neither supplies this client with a general joint palette and
-per-pixel base colour. This opt-in reader uses the existing Serde JSON and
-PNG packages. It bounds the document and derived mesh, key and image sizes
-and makes unsupported inputs explicit. That choice leaves validation and
+This opt-in reader uses the existing Serde JSON and PNG packages. It
+bounds the document and derived mesh, key and image sizes and makes
+unsupported inputs explicit. That choice leaves validation and
 interpolation maintenance here. Revisit the [Rust gltf crate](https://docs.rs/gltf/latest/gltf/)
 before widening the format to more material or scene features.
 

@@ -5,18 +5,12 @@ CLI. Change a material cost, try the routes and hand a tested book to
 a player. The server accepts JSON values. It has no campaign folder,
 output path, network address or command to run.
 
-To supply the party from a playable settlement and spend its proceeds
-at home, see [Copper Wake](copper-wake.md).
-
 ## Start with a small outline
 
 [Saltwind Watch](../action/examples/saltwind-watch.json) sends four
 couriers to relight the ferry lamps. They can salvage the flooded landing
 or recover signal glass in the crags. Only the second route opens the
-sea gate. The [offline tool](../formats/expedition/CAMPAIGN.md#from-an-outline-to-play)
-can make an editable project and a playable book from the same outline.
-To test the outline and send the game in one step, use
-[road build](portable-games.md#make-the-game) with a compatible player.
+sea gate.
 
 1. Call `taktvale_frontier_campaign_outline` with `{}`. Keep
    `campaign_outline`, including its catalog ID. [Join the pages](mcp.md)
@@ -79,8 +73,7 @@ Take `valley_outline` from the same outline tool and send it back as
 uses two landscapes for three chapters. After the ferry, the party can
 take the spillway or return to the same landing with a different guardian.
 Each chapter starts a fresh mission. The depot and campaign clock carry
-over. The [trial command](../formats/expedition/CAMPAIGN.md#test-a-valley)
-can reproduce a failed branch on the field atlas.
+over.
 
 Add a named entry to `valleys` and refer to it with a chapter's `valley`.
 Use each entry at least once. Keep `map` for its placement, radius, herd,
@@ -115,14 +108,6 @@ reports `site_overlap` at that path because it crowds the quartz deposit.
 Restore `[24,9]` and shorten `/valleys/1/chill_ticks` from 40 to 30.
 The weir party freezes on the way back. The ferry branch still finishes.
 These are guided outcomes. Players can take other routes.
-
-The [Reedglass scene](../viewer/bellback/examples/reedglass.json)
-binds four props to the traveler's actions. On `lanterns`, shoot
-`the-ferry` on the way to the trees, `glass` after forging and `willow`
-as the lighthouse lights up above the camp. On `lanterns,weir`, try
-`the-weir`, `crossing`, `waterline` and `first-hit`. Capture the last
-approach to the beacon with `home` on `lanterns,haven`. The two source
-files remain independent. See the [offline commands](../formats/expedition/CAMPAIGN.md#test-a-valley).
 
 ## Make one branch expensive
 
@@ -176,11 +161,7 @@ Get-Content -Raw Revised.json | .\taktvale.exe --read-only frontier campaign che
 ```
 
 Compare the final `head` and `Ledger/leg-crown/save.json` with the route
-result. With the [Windows player](beacon-road.md), use the new directory
-as the project in `road play`, `road drill` or `road preview`. The engine
-uses its existing mission and expedition rendering limits. A headless
-success says nothing about camera visibility. No editor is required.
-[Package your own expedition](campaign-kits.md) to share a playable ZIP.
+result. A headless success says nothing about camera visibility.
 
 ## Source and limits
 
