@@ -2,7 +2,7 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use taktvale_windows::sound::Output;
+use taktvale_windows::sound::Clips;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cue {
@@ -56,40 +56,26 @@ static BANK: LazyLock<[Vec<i16>; 7]> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub(super) struct Effects {
-    device: Option<Output>,
-    retry: Option<Instant>,
-    backoff: u64,
+    clips: Option<Clips>,
     last: Option<(Cue, Instant)>,
 }
 
 impl Effects {
     pub fn unavailable(&self) -> bool {
-        self.device.as_ref().map_or(self.retry.is_some(), |d| {
-            d.stopped() || !d.opened() && self.backoff > 0
-        })
+        self.clips.as_ref().is_some_and(|c| c.status().silent)
     }
 
-    fn ready(&mut self, now: Instant) -> bool {
-        if self.retry.is_some_and(|time| now < time) {
-            return false;
+    pub fn open(&mut self, volume: u8) {
+        if volume > 0 && self.clips.is_none() {
+            self.clips = Clips::start().ok()
         }
-        self.retry = None;
-        true
-    }
-
-    fn failed(&mut self, now: Instant) {
-        if self.backoff == 0 {
-            eprintln!("Sound output unavailable. Retrying on later cues.");
-        }
-        self.backoff = (self.backoff * 2).clamp(2, 60);
-        self.retry = Some(now + Duration::from_secs(self.backoff));
     }
 
     pub fn play(&mut self, cue: Cue, volume: u8) {
-        let now = Instant::now();
-        if volume == 0 || !self.ready(now) {
+        if volume == 0 {
             return;
         }
+        let now = Instant::now();
         let interval = Duration::from_millis(if cue == Cue::Step { 160 } else { 40 });
         if self
             .last
@@ -98,38 +84,16 @@ impl Effects {
             return;
         }
         self.last = Some((cue, now));
-        if self.device.is_none() {
-            self.device = Output::start().ok();
+        self.open(volume);
+        if let Some(clips) = &self.clips {
+            clips.play(&BANK[cue as usize], volume);
         }
-        if let Some(device) = &self.device {
-            let sent = device.play(&BANK[cue as usize], volume);
-            if device.opened() {
-                self.backoff = 0;
-            }
-            if sent {
-                return;
-            }
-        }
-        self.device = None;
-        self.failed(now);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn failed_device_retries_only_after_a_cooldown() {
-        let now = Instant::now();
-        let mut effects = Effects::default();
-        for seconds in [2, 4, 8, 16, 32, 60, 60, 60] {
-            effects.failed(now);
-            assert!(effects.unavailable());
-            assert!(!effects.ready(now + Duration::from_secs(seconds - 1)));
-            assert!(effects.ready(now + Duration::from_secs(seconds)));
-        }
-    }
 
     #[test]
     fn clips_are_distinct_short_and_do_not_clip() {
@@ -143,6 +107,6 @@ mod tests {
         }
         let mut output = Effects::default();
         output.play(Cue::Impact, 0);
-        assert!(output.device.is_none());
+        assert!(output.clips.is_none());
     }
 }

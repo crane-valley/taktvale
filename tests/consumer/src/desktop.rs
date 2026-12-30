@@ -18,7 +18,7 @@ use taktvale_view::{
 };
 use taktvale_windows::{
     player::{Language, text},
-    sound::Output,
+    sound::Stream,
 };
 
 fn hud(desktop: bool) -> Result<Vec<u8>> {
@@ -145,30 +145,24 @@ pub fn window(mesh: &Mesh) -> Result<()> {
 }
 
 pub fn sound() -> Result<()> {
-    static PULSE: [i16; 960] = {
-        let mut samples = [0; 960];
-        let mut i = 0;
-        while i < 480 {
-            samples[i] = i as i16;
-            samples[959 - i] = -(i as i16);
-            i += 1;
+    const HALF: i16 = 480;
+    let mut pulse = (0..HALF).chain(-HALF..0).map(|v| f32::from(v) / 32768.);
+    let stream = Stream::start(move |out| {
+        for (frame, v) in out.iter_mut().zip(&mut pulse) {
+            *frame = [v; 2]
         }
-        samples
-    };
-    let output = Output::start()?;
-    let wait = |ready: fn(&Output) -> bool| -> Result<()> {
-        let start = Instant::now();
-        while !ready(&output) {
-            ensure!(!output.stopped(), "audio endpoint unavailable");
-            ensure!(start.elapsed() < Duration::from_secs(5), "audio timed out");
-            thread::sleep(Duration::from_millis(5));
-        }
-        Ok(())
-    };
-    wait(Output::opened)?;
-    assert!(!output.play(&[], 10));
-    ensure!(output.play(&PULSE, 10), "audio worker disconnected");
-    wait(|out| out.submitted() == 1)?;
-    println!("submitted 1");
+    })?;
+    let start = Instant::now();
+    while stream.heard() < 10 * HALF as u64 || stream.status().delay == 0 {
+        ensure!(!stream.status().silent, "audio endpoint unavailable");
+        ensure!(start.elapsed() < Duration::from_secs(5), "audio timed out");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let status = stream.status();
+    ensure!(
+        !status.silent && status.opened == 1,
+        "audio endpoint changed: {status:?}"
+    );
+    println!("heard {}", 2 * HALF);
     Ok(())
 }

@@ -97,6 +97,7 @@ impl Menu {
             }
             Err(_) => self.status = Text::BadFile,
         }
+        self.sound.open(self.profile.volume)
     }
 
     pub fn cue(&mut self, cue: Cue) {
