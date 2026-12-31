@@ -191,7 +191,8 @@ create_*, write_*, finish, ready, adopt
   queue and get their final state in the next submission.
 - D3D12: a dropped loader does not wait for its copies. It leaves its allocator,
   list and staging memory to the next one. The device keeps one idle set, which
-  is 32 MiB, and waits for the last copy when it closes.
+  is 32 MiB, and waits for the last copy when it closes. Loaders that follow each
+  other share three sets, and the next one waits for the oldest copy.
 - Vulkan: its own command pool. finish releases ownership to the graphics queue
   family and signals a semaphore. The next submission waits for it at the
   transfer stage, acquires, and moves the image to its layout. With one queue

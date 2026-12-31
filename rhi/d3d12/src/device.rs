@@ -502,8 +502,7 @@ impl Direct3d12 {
             }
         }
         lock(&self.core.dropped).retain(|d| d.0 > copied);
-        let mut spare = true;
-        lock(&self.core.sheets).retain(|s| s.value > copied || std::mem::take(&mut spare))
+        self.core.trim()
     }
     fn forget(&mut self, g: Garbage) {
         self.garbage.push((self.last, self.adopted, g))
@@ -980,7 +979,8 @@ impl Device for Direct3d12 {
     }
     fn wait_idle(&mut self) -> Result<()> {
         self.wait_for(self.last)?;
-        let copied = self.core.wait_for_copies(self.adopted);
+        let last = *lock(&self.core.last_copy);
+        let copied = self.core.wait_for_copies(last);
         copied.map_err(|e| self.core.fault("wait", e))?;
         self.collect();
         Ok(())

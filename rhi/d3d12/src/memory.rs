@@ -70,6 +70,10 @@ impl Core {
         .map_err(|e| self.fault("copy queue", e))?;
         Ok(*last)
     }
+    pub fn trim(&self) {
+        let (copied, mut spare) = (self.copies_done(), true);
+        lock(&self.sheets).retain(|s| s.value > copied || std::mem::take(&mut spare))
+    }
     pub fn wait_for_copies(&self, value: u64) -> windows::core::Result<()> {
         if self.copies_done() >= value {
             return Ok(());
