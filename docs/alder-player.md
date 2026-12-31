@@ -102,7 +102,7 @@ The source can be `--brief FILE`, the bundled `--hearthstead`, a version 1 plan 
 | `host ADDRESS NEW_DIR [SOURCE]` | Create a saved world and play as builder 1. |
 | `rehost ADDRESS WORLD` | Resume the existing world and play as builder 1. |
 | `join ADDRESS 1\|2\|3\|4\|watch` | Join a free seat or follow the players. |
-| `live ADDRESS NEW_DIR [CAMERAS]` | Photograph a single server snapshot while others play. |
+| `live ADDRESS NEW_DIR [CAMERAS]` | Photograph the village at one position while others play. |
 | `demo [SOURCE]` | Start at zero and play the scripted inputs. Pause at the end. |
 | `play [SOURCE]` | Take control at the end of a plan. |
 | `record NEW_FILE [SOURCE]` | Extend a recording. Start paused and write the verified plan on normal exit. |
@@ -116,7 +116,7 @@ With no source, `host`, `play`, `record` and `new` start empty. The other comman
 
 Place display options before the command. Choose `--light day|dusk|night`, `--wind calm|breeze|gale|combat` or a weather JSON path, `--clean` to suppress the HUD, `--lean` for a lighter scene and `--fps 1` through `--fps 240` or `--fps unlimited`. The default limit is 60. Active simulation and demo stepping use their own fixed clock. F11 cycles the cap. Pause, switch to the overview or change builders with P, C and 1 to 4. F5 cycles sunlight, F6 toggles the fill lights. See the [building controls](#build-a-storehouse) and [save rules](settlement-storage.md). Close the host before copying its store.
 
-A plan capture embeds its inputs. `saved` records a snapshot and no original plan. `verify` checks the matching supplied history up to the recorded boundary. It cannot prove who made a capture or recover missing inputs. Strict comparison also checks executable and adapter identity. `--portable` permits a different binary or adapter under the existing image tolerance. Both modes still require matching shader metadata. Inspect alternate looks side by side.
+A plan capture embeds its inputs. `saved` records the state and no plan. `verify` checks the matching supplied history up to the recorded boundary. It cannot prove who made a capture or recover missing inputs. Strict comparison also checks executable and adapter identity. `--portable` permits a different binary or adapter under the existing image tolerance. Both modes still require matching shader metadata. Inspect alternate looks side by side.
 
 ## Share a village on one computer
 
@@ -138,11 +138,11 @@ taktvale-alder --fps 30 join 127.0.0.1:42730 watch
 taktvale-alder --light dusk live 127.0.0.1:42730 Visit $views
 ```
 
-The observer can follow any builder with 1 to 4. The builders can only control their own seat. P pauses the local view. The host continues advancing while a builder is connected, even if that window is paused or in the background. Time skips with J are disabled. A worker polls at most ten times a second when active and keeps an idle connection alive without requesting redraws. An order gets its own request. The player displays changes only after checking the host reply. At most one poll and one local command can be outstanding.
+The observer can follow any builder with 1 to 4. The builders can only control their own seat. P pauses the local view. The host continues advancing while a builder is connected, even if that window is paused or in the background. Time skips with J are disabled. A worker replays every commit as soon as the host sends it and proves the state before the window shows it. One order can be on its way at a time.
 
-Close guests before leaving the player host with Esc. Use `taktvale-alder rehost 127.0.0.1:42730 Cooperative` to continue. If a connection breaks, inspect the saved world or rejoin to check which actions committed before repeating an order. A connection loss does not start a local game. If the host cannot bind the port after creating a new save, inspect the directory and use `rehost` with a free port.
+Close guests before leaving the player host with Esc. Use `taktvale-alder rehost 127.0.0.1:42730 Cooperative` to continue. If a connection breaks, inspect the saved world or rejoin to check which actions committed before repeating an order. A connection loss does not start a local game. If the host cannot bind the port after creating a new save, use `rehost` with a free port.
 
-For automated tours, run a [dedicated writer](settlement-session.md#reproduce-an-authored-settlement) in guided mode instead. The player can watch the director but cannot take a builder seat in that mode. The `live` command releases its observer connection before creating the graphics device. All cameras use the same checked snapshot. Find its input cursor and `session.ordinal` and `session.tip` in `capture.json`. Supply the corresponding recording for `verify`. That command checks the world, camera and image data. It does not validate the storage tip. For a hidden nine-frame window test, use `host-smoke` or `join-smoke` with the corresponding command arguments. Host and builder smoke tests open real seats and can advance a live world. Use a disposable save.
+For automated tours, run a [dedicated writer](settlement-session.md#reproduce-an-authored-settlement) in guided mode instead. The player can watch the director but cannot take a builder seat in that mode. The `live` command releases its observer connection before creating the graphics device. All cameras use the same checked state. Find its input cursor and `session.tip` in `capture.json`. Supply the corresponding recording for `verify`. That command checks the world, camera and image data. It does not validate the tip. For a hidden nine-frame window test, use `host-smoke` or `join-smoke` with the corresponding command arguments. Host and builder smoke tests open real seats and can advance a live world. Use a disposable save.
 
 ## Make a kit
 
@@ -162,7 +162,7 @@ Positions use the global XZ quarter-metre grid and the scene origin is
 [256,256]. The generated meadow height, scenery, poses, wind, light and
 camera are presentation only. The grid has no tree or house collision
 rule. The player consumes the [version 1 plan](alder-reach.md) and the
-[version 2 world store](settlement-storage.md) and changes no rule,
+[world file](settlement-storage.md) and changes no rule,
 receipt or protocol. Only a command with an explicit directory writes a
 store.
 
@@ -194,8 +194,8 @@ On a GeForce RTX 4070 Ti, the built-in brief, a file and a world continued from 
 
 ### Connected player checks
 
-On the same computer, a Linux debug writer and the Windows release player ran the guided Hearthstead tour. The player connected as an observer and took two 1920 × 1080 dusk shots while the writer still owned the directory. At input 83, tick 600 and ordinal 124, both PNG files matched a local replay of the server recording byte for byte on the same GPU. A second tour to the same boundary found the original tip unchanged. The Windows kit reproduced both images with its own writer.
+On the same computer, a Linux debug writer and the Windows release player ran the guided Hearthstead tour. The player connected as an observer and took two 1920 × 1080 dusk shots while the writer still owned the directory. At input 83 and tick 600 both PNG files matched a local replay of the server recording byte for byte on the same GPU. A second tour to the same boundary found the original tip unchanged. The Windows kit reproduced both images with its own writer.
 
-For free play, the hidden Windows player hosted a fresh village as builder 1. A separate terminal client took seat 2 and gathered node 101. After both closed, the reopened world had two inputs, ordinal three and one acknowledgement for seat 2. A controller test also pressed the gather key, checked that a spectator could follow the work but could not gather, and verified that the builder could not switch seats or skip time. The tests did not measure visible latency or run on separate machines.
+For free play, the hidden Windows player hosted a fresh village as builder 1. A separate terminal client took seat 2 and gathered node 101. After both closed, the reopened world had two inputs, the second one the acknowledgement for seat 2. A controller test also pressed the gather key, checked that a spectator could follow the work but could not gather, and verified that the builder could not switch seats or skip time. The tests did not measure visible latency or run on separate machines.
 
-The kit check replays the player's generated plan through the extracted headless host and reopens the resulting store. It compares every persistent field. The checkpoint and replay count describe how each process opened the files and can differ.
+The kit check replays the player's generated plan through the extracted headless host, reopens the world and compares every field.

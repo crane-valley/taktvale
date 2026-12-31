@@ -21,6 +21,7 @@ png = "0.18"
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 taktvale-localization = { path = "../../localization", default-features = false, features = ["layout"] }
 taktvale-client = { path = "../../client" }
+taktvale-host = { path = "../../action/host" }
 taktvale-player = { path = "../player" }
 
 [lints.rust]

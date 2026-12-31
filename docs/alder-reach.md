@@ -152,5 +152,5 @@ private counters and queues omitted from the compact inspection view.
 generation rollover, interrupted delivery, resource accounting under
 12,000 repeat submissions, loading the two side chunks of a diagonal
 crossing, deferred regrowth and wake-up. These are executable checks.
-The [storage checks](settlement-storage.md#recovery-checks) interrupt a
-separate writer process at publication and notification boundaries.
+The [storage checks](settlement-storage.md#recovery-checks) interrupt the
+host while it writes an order.

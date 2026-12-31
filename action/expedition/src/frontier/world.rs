@@ -2,6 +2,8 @@
 pub mod handoff;
 mod record;
 pub use record::{MAX_WORLD_SAVE, WorldSave};
+#[cfg(feature = "host")]
+pub(crate) use record::{StoredAnchor, decimal};
 
 use super::{Commands, Events, Game, Journal, Result, land};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,7 @@ pub struct Interval {
     pub span: TickSpan,
 }
 
+#[derive(Clone)]
 pub struct WorldJournal {
     journal: Journal,
     anchor: WorldAnchor,
@@ -56,7 +59,7 @@ impl WorldJournal {
         })
     }
 
-    pub(super) fn local(&self) -> &Journal {
+    pub(crate) fn local(&self) -> &Journal {
         &self.journal
     }
 

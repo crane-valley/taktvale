@@ -50,8 +50,8 @@ taktvale --read-only camp run < hearthstead/plan.json
 taktvale --read-only camp inspect 36 < hearthstead/plan.json
 jq -c .map hearthstead/plan.json | taktvale-camp create hearthstead/world
 taktvale-camp run hearthstead/world 37 < hearthstead/plan.json
-taktvale-camp export hearthstead/world hearthstead/transfer.tvc
-taktvale-camp import hearthstead/transfer.tvc hearthstead/return
+taktvale-camp export hearthstead/world hearthstead/transfer.tvw
+taktvale-camp import hearthstead/transfer.tvw hearthstead/return
 taktvale-camp run hearthstead/return 83 < hearthstead/plan.json
 ```
 

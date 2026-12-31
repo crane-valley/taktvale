@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 use std::io;
-use taktvale_expedition::{frontier, observe::SCOPE as EMBERFORD};
+use taktvale_expedition::{frontier, host::SCOPE as EMBERFORD};
 use taktvale_host::{
     invalid,
     replication::{
@@ -9,7 +9,7 @@ use taktvale_host::{
 };
 use taktvale_settlement::{
     Camp, History, Plan,
-    observe::{SCOPE as ALDER, Snapshot},
+    host::{SCOPE as ALDER, Snapshot},
 };
 
 struct Link {

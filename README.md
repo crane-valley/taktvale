@@ -19,7 +19,7 @@ With just the executable, run `taktvale --read-only project source emberford` or
 | Sample | What you can try |
 | --- | --- |
 | [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. [Gather, craft, build a fire, defeat a guardian](docs/emberford-player.md) and return with one seal. [Host a party](docs/emberford-party.md), [recover a host](docs/emberford-recovery.md) or [join over a LAN or relay](docs/online-play.md). |
-| [Bellback](docs/bellback.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and explain a disputed hit. |
+| [Bellback](docs/bellback.md) | Fight a large opponent with three companions. Change a weapon path in JSON and explain a disputed hit. |
 | [Ridgewater](docs/ridgewater.md) | Trace herds near moving players. Request one region, apply a delta and measure recovery after packet loss in a local simulation. |
 | [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. [Invite friends or race another builder](docs/online-play.md). |
 | [Lantern Tor](docs/lantern-tor.md) | Run, jump and light three beacons on a floating island. Change an input and compare the route. |

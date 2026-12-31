@@ -14,7 +14,7 @@ source assets were absent, so the build report also checks the measured files.
 | [Cooked pack](../formats/pack/README.md) | Versioned directory, bounded I/O and BLAKE3. Optional [release verification and decryption](release-protection.md) with `protection` | Pack writer and signing seeds, executable inspector, JSON tools, content store, game and renderer |
 | [Alder Reach rules](../action/settlement/Cargo.toml) with [their check](../action/settlement/src/bin/check.rs) | Camp rules, planner and v1 adapter. Stores, sessions and observations with `host` | Expedition, wildlife and physics. Without `host` also stores and hosts |
 | [Emberford rules](../action/expedition/Cargo.toml) with [their check](../action/expedition/src/bin/check.rs) | Mission, hunt, placed save, wildlife, Bellback collision and compound physics. Party, stores and observations with `host` | Camp. Without `host` also party network and stores |
-| [Host library](../action/host/Cargo.toml) | Codec, files and locks, admission, project writes and the observation feed | Rules of any game |
+| [Host library](../action/host/Cargo.toml) | [Journal and session](world-journal.md), codec, files and locks, project writes and the observation feed | Rules of any game |
 | [View library](../viewer/presentation/src/lib.rs) | CPU geometry, traveller rig, poses, wind and projection | Game adapter, GPU device, reference shader and guardian mesh |
 | [Game text compiler](game-localization.md) | Standard library and the consuming player's selected catalogs at build time | Runtime translation parsing, other games' catalogs and authoritative game code |
 | [Dialogue layout](game-localization.md#dialogue-layout) | Optional Unicode line breaks and grapheme segmentation, caller-supplied measurements | Source catalogs, grammar parser, GPU and game state |
@@ -57,7 +57,7 @@ exit status to `taktvale --read-only project` with the same operation and
 game, a duplicate field and a write command must all fail. Even `inspect 0`
 validates a supplied save through its end. Keep the suite for schema,
 storage, recovery, live services and MCP. Rebuild all live peers together
-when the suite source ID changes. No new compatibility exception applies.
+when the [rules or the protocol](world-journal.md#who-may-join) change.
 
 ## Check the view
 

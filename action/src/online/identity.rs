@@ -173,8 +173,8 @@ impl Identity {
             return Err(invalid("Invalid play roster"));
         }
         let mut digest = Sha256::new();
-        digest.update(b"taktvale/online/v1");
-        digest.update(env!("ACTION_SOURCE").as_bytes());
+        digest.update(b"taktvale/online/v2");
+        digest.update(room.game.session());
         digest.update(serde_json::to_vec(&room)?);
         let binding = digest.finalize().into();
         let bad = |_| invalid("Invalid play identity or certificate");

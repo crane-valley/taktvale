@@ -123,30 +123,6 @@ pub(super) fn install(root: &Path, dir: &Path, source: Option<&Source>) -> Resul
     Ok(report)
 }
 
-fn committed(mut report: Value) -> Result<Value> {
-    let opened = report
-        .as_object_mut()
-        .and_then(|obj| obj.remove("opened"))
-        .context("Missing settlement open report")?;
-    let checkpoint = opened["checkpoint"]
-        .as_u64()
-        .context("Missing checkpoint")?;
-    let replayed = opened["replayed"]
-        .as_u64()
-        .context("Missing replay count")?;
-    let ordinal = report["ordinal"]
-        .as_u64()
-        .context("Missing settlement ordinal")?;
-    ensure!(
-        report["requires_reopen"] == false
-            && checkpoint
-                .checked_add(replayed)
-                .is_some_and(|n| n <= ordinal),
-        "Invalid settlement open report"
-    );
-    Ok(report)
-}
-
 pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
     let kit: Value = serde_json::from_slice(&fs::read(dir.join("kit.json"))?)?;
     ensure!(
@@ -167,7 +143,8 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
         .arg("inspect")
         .arg(&save))?)?;
     ensure!(
-        committed(built)? == committed(restored.clone())?
+        built == restored
+            && restored["requires_reopen"] == false
             && restored["cursor"] == kit["alder_reach"]["inputs"]
             && restored["world"]["state"] == kit["alder_reach"]["state"],
         "Packaged host could not replay the player's village"
@@ -184,18 +161,6 @@ pub(super) fn exercise(dir: &Path, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn storage_diagnostics_can_change_but_the_settlement_cannot() -> Result<()> {
-        let mut report = json!({"ordinal":124,"opened":{"checkpoint":0,"replayed":0},"requires_reopen":false,"tip":"original"});
-        let original = committed(report.clone())?;
-        report["opened"] = json!({"checkpoint":96,"replayed":28});
-        assert_eq!(committed(report.clone())?, original);
-        report["tip"] = json!("different");
-        assert_ne!(committed(report.clone())?, original);
-        report["opened"]["replayed"] = json!(29);
-        assert!(committed(report).is_err());
-        Ok(())
-    }
     #[test]
     fn sources_do_not_enter_shell_commands() -> Result<()> {
         let path = "Brass & Bean (2)!.json";

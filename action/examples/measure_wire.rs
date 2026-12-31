@@ -4,9 +4,6 @@ use taktvale_action::{
     Action, Arena, Command, Side,
     wire::{Request, Response},
 };
-use taktvale_expedition::frontier::{Button as ActionButton, Input, crew};
-use taktvale_expedition::hunt::{Button, Command as Move, Orders};
-use taktvale_expedition::party;
 
 const BATCH: u32 = 25_000;
 const SAMPLES: usize = 51;
@@ -106,67 +103,5 @@ fn main() {
     report["decode_commit"] = measure(|| Response::decode(black_box(&y)).unwrap());
     report["save"] = measure(|| black_box(&arena).save());
     report["load"] = measure(|| Arena::load(black_box(&state)).unwrap());
-    let input = Move {
-        x: 1,
-        z: -1,
-        button: Button::Heavy,
-    };
-    let orders = Orders {
-        online: [true, true, false, true],
-        commands: [
-            input,
-            Move {
-                x: -1,
-                z: 1,
-                button: Button::Wait,
-            },
-            Move::default(),
-            Move {
-                x: 0,
-                z: -1,
-                button: Button::Dodge,
-            },
-        ],
-    };
-    let turn = party::encode_turn(orders).unwrap();
-    let packet = party::encode_input(1, 18740, input).unwrap();
-    assert_eq!(party::decode_turn(turn).unwrap(), orders);
-    assert_eq!(party::decode_input(packet, 1, 18740).unwrap(), input);
-    report["party"] = json!({"input_bytes":packet.len(),"turn_bytes":turn.len(),
-        "encode_input":measure(||party::encode_input(black_box(1),black_box(18740),black_box(input)).unwrap()),
-        "decode_input":measure(||party::decode_input(black_box(packet),black_box(1),black_box(18740)).unwrap()),
-        "encode_turn":measure(||party::encode_turn(black_box(orders)).unwrap()),
-        "decode_turn":measure(||party::decode_turn(black_box(turn)).unwrap())});
-    let stroke = Input {
-        x: 1,
-        z: -1,
-        button: ActionButton::Heavy,
-    };
-    let choices = crew::Turn {
-        commands: [
-            stroke,
-            Input {
-                x: -1,
-                z: 1,
-                button: ActionButton::Use,
-            },
-            Input::default(),
-            Input {
-                x: 0,
-                z: -1,
-                button: ActionButton::Dodge,
-            },
-        ],
-        players: 11,
-    };
-    let packed = choices.encode().unwrap();
-    let input = crew::submission(1, 18740, stroke).unwrap();
-    assert_eq!(crew::Turn::decode(packed).unwrap(), choices);
-    assert_eq!(crew::admit(1, 18740, input).unwrap(), stroke);
-    report["expedition"] = json!({"input_bytes":input.len(),"turn_bytes":packed.len(),
-        "encode_input":measure(||crew::submission(black_box(1),black_box(18740),black_box(stroke)).unwrap()),
-        "decode_input":measure(||crew::admit(black_box(1),black_box(18740),black_box(input)).unwrap()),
-        "encode_turn":measure(||black_box(choices).encode().unwrap()),
-        "decode_turn":measure(||crew::Turn::decode(black_box(packed)).unwrap())});
     println!("{report}");
 }

@@ -119,21 +119,6 @@ fn a_camera_must_move_and_cannot_change_playback_or_recovery() -> Result<()> {
 }
 
 #[test]
-fn one_lost_ack_must_never_repeat_the_delivery() -> Result<()> {
-    let mut offer = json!({"effects":{"acknowledgements":[{"index":37,"key":[2,1,12],"publish_delivery":false}],"statuses":["acknowledged"]},
-        "selected":{"phase":"delivered_pending_ack","ordinal":56,"native":{
-            "delivered_pending_ack":[{"request":{"id":[2,1,12]}}],"receivers":[1,12]}},
-        "target":{"ordinal":57,"native":{"receivers":[1,12]}}});
-    recovery::check_ack(&offer, false)?;
-    offer["effects"]["acknowledgements"][0]["publish_delivery"] = json!(true);
-    assert!(recovery::check_ack(&offer, false).is_err());
-    offer["effects"]["acknowledgements"][0]["publish_delivery"] = json!(false);
-    offer["target"]["native"]["receivers"][1] = json!(13);
-    assert!(recovery::check_ack(&offer, false).is_err());
-    Ok(())
-}
-
-#[test]
 fn package_changes_must_match_the_entire_expected_set() -> Result<()> {
     let base = Files::from([
         ("cameras.json".into(), "old".into()),

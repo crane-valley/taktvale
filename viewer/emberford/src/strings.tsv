@@ -59,3 +59,4 @@ Frozen	The party froze	一行は凍えた	队伍冻僵了	隊伍凍僵了	일행
 TimeUp	Out of time	時間切れ	时间到	時間到	시간 초과	Zeit abgelaufen	Temps écoulé	Se acabó el tiempo	Tempo esgotado	Время вышло	Message in the middle of the screen.
 RecordEnd	End of the recording	記録の終わり	录像结束	錄影結束	기록 끝	Ende der Aufzeichnung	Fin de l'enregistrement	Fin de la grabación	Fim da gravação	Конец записи	Message in the middle of the screen.
 Lost	Party connection lost	パーティーとの接続が切れた	队伍连接中断	隊伍連線中斷	파티 연결 끊김	Verbindung zur Gruppe verloren	Connexion au groupe perdue	Conexión con el grupo perdida	Conexão com o grupo perdida	Связь с отрядом потеряна	Message in the middle of the screen.
+Closed	The host closed the party	ホストがパーティーを終了した	主机已关闭队伍	主機已關閉隊伍	호스트가 파티를 종료함	Der Host hat die Gruppe beendet	L'hôte a fermé le groupe	El anfitrión ha cerrado el grupo	O anfitrião encerrou o grupo	Хост закрыл отряд	Message in the middle of the screen.

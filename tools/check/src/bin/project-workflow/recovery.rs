@@ -51,7 +51,7 @@ impl Case<'_> {
         } else if edited["native"]["map"] == end["content"] {
             "history_mismatch"
         } else {
-            "map_mismatch"
+            "start_mismatch"
         };
         ensure!(
             refusal["reason"] == reason
@@ -59,7 +59,7 @@ impl Case<'_> {
                 && refusal["outcome"] == "refused"
                 && refusal.get("approval").is_none()
                 && inventory(&world)? == files
-                && ["tip", "ordinal", "boundary", "state"]
+                && ["tip", "boundary", "state"]
                     .iter()
                     .all(|&k| refusal["selected"][k] == edited[k]),
             "Undo accepted an incompatible store or changed it"
@@ -91,11 +91,9 @@ impl Case<'_> {
         let selected = step.recover("control", "selected")?["selected"].clone();
         ensure!(
             selected["boundary"] == through
-                && selected["phase"] == "input_boundary"
                 && selected["state"] == replay["state"]
                 && selected["trace"] == replay["trace"]
-                && control["world"]["state"] == replay["state"]
-                && selected["ordinal"].is_u64(),
+                && control["world"]["state"] == replay["state"],
             "Control and replay disagree at {through}"
         );
         digest(&selected["tip"])?;
@@ -119,13 +117,7 @@ impl Case<'_> {
             proposal["selected"] == prefix.expected,
             "Unexpected pre-interruption selection"
         );
-        let ordinal = prefix.expected["ordinal"]
-            .as_u64()
-            .context("Missing prefix ordinal")?;
-        if self.project.is_none() {
-            ensure!(ordinal == 55, "Wrong order prefix");
-        }
-        check_delivery(&proposal, true, before, &key, ordinal)?;
+        check_delivery(&proposal, before, &key)?;
         step.interrupt(&proposal)?;
         let live = self.dir.join("world");
         let copy = self.dir.join("preserved");
@@ -136,28 +128,22 @@ impl Case<'_> {
             fs::copy(live.join(name), copy.join(name))?;
         }
         ensure!(inventory(&copy)? == interrupted, "Incomplete recovery copy");
-        let stored = step.recover("preserved", "ready")?;
+        let reason = "stale_position";
+        for dir in ["preserved", "world"] {
+            let stored = step.recover(dir, "selected")?;
+            ensure!(
+                stored["selected"] == step.expected,
+                "The interrupted write is not whole"
+            );
+        }
         let retry = step.write(&proposal, 4, "refused")?;
-        let reason = "approval_mismatch";
         ensure!(
             retry["reason"] == reason
-                && retry["selected"] == stored["selected"]
+                && retry["selected"] == step.expected
                 && inventory(&live)? == interrupted
                 && inventory(&copy)? == interrupted,
-            "Stale approval or recovery changed the store"
+            "Recovery or a repeated approval changed the store"
         );
-        let selected = &stored["selected"];
-        let ack = step.preview()?;
-        check_delivery(&ack, false, before, &key, ordinal)?;
-        ensure!(
-            ack["selected"] == *selected
-                && stored["target"] == step.expected
-                && stored["effects"] == ack["effects"]
-                && ack["approval"] != stored["approval"]
-                && ack["approval"] != proposal["approval"],
-            "Recovery approval is not specific to this store"
-        );
-        step.commit(&ack)?;
         let last = self.interval(after, finish_at)?;
         let finish = last.preview()?;
         ensure!(
@@ -171,17 +157,15 @@ impl Case<'_> {
             inventory(&copy)? == interrupted,
             "Recovery copy was modified"
         );
-        let final_files = inventory(&live)?;
+        let camp = || self.tools.cmd("taktvale-camp");
+        let stored = export(camp(), &live)?;
         ensure!(
-            final_files == inventory(&self.dir.join("control"))?,
+            stored == export(camp(), &self.dir.join("control"))?,
             "Recovered store differs from uninterrupted play"
         );
-        let file_set = revision(&json!(final_files))?;
         Ok(
-            json!({"before":prefix.expected,"interrupted":selected,"after":step.expected,
-            "store":{"files":final_files.len(),"inventory_sha256":file_set},
-            "end":last.expected,"stale_refused":reason,"effects":proposal["effects"],
-            "remaining":stored["effects"]}),
+            json!({"before":prefix.expected,"interrupted":step.expected,"export_sha256":stored,
+            "end":last.expected,"stale_refused":reason,"effects":proposal["effects"]}),
         )
     }
 }
@@ -234,8 +218,7 @@ impl Interval<'_> {
                 && answer["version"] == 1
                 && answer["from"] == self.doc["from"]
                 && answer["through"] == self.doc["through"]
-                && answer["operation"] == if grant.is_some() { "write" } else { "recover" }
-                && (outcome == "unavailable" || answer["pending_repairs"] == json!([])),
+                && answer["operation"] == if grant.is_some() { "write" } else { "recover" },
             "{dir} expected {outcome}, got {} ({})",
             answer["outcome"],
             answer["reason"]
@@ -264,8 +247,7 @@ impl Interval<'_> {
             statuses.len() as u64 == count
                 && statuses
                     .iter()
-                    .all(|s| matches!(s.as_str(), Some("committed" | "acknowledged" | "updated")))
-                && effects["checkpoint_repairs"] == json!([]),
+                    .all(|s| matches!(s.as_str(), Some("committed" | "acknowledged" | "updated"))),
             "Unexpected settlement effect"
         );
         Ok(offer)
@@ -339,34 +321,18 @@ pub(super) fn delivery(plan: &Value) -> Result<Barrier> {
         .context("No intermediate delivery in the plan")
 }
 
-pub(super) fn check_ack(offer: &Value, publish: bool) -> Result<()> {
-    check_delivery(offer, publish, 37, &json!([2, 1, 12]), 55)
+pub(super) fn export(mut camp: Command, world: &Path) -> Result<String> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("world.tvw");
+    call(camp.arg("export").arg(world).arg(&file), None, 0)?;
+    hash(&file)
 }
 
-fn check_delivery(offer: &Value, publish: bool, at: u64, key: &Value, ordinal: u64) -> Result<()> {
-    let selected = &offer["selected"];
-    let target = &offer["target"];
+fn check_delivery(offer: &Value, at: u64, key: &Value) -> Result<()> {
     ensure!(
-        offer["effects"]["acknowledgements"]
-            == json!([{"index":at,"key":key,"publish_delivery":publish}])
-            && offer["effects"]["statuses"] == json!(["acknowledged"])
-            && target["ordinal"] == ordinal + 2,
-        "Wrong acknowledgement or extra delivery"
+        offer["effects"]["acknowledgements"] == json!([{"index":at,"key":key}])
+            && offer["effects"]["statuses"] == json!(["acknowledged"]),
+        "Expected exactly one acknowledgement"
     );
-    if publish {
-        ensure!(
-            selected["ordinal"] == ordinal && selected["phase"] == "input_boundary",
-            "Wrong order prefix"
-        );
-    } else {
-        ensure!(
-            selected["phase"] == "delivered_pending_ack"
-                && selected["ordinal"] == ordinal + 1
-                && selected["native"]["delivered_pending_ack"][0]["request"]["id"] == *key
-                && selected["native"]["receivers"].is_array()
-                && selected["native"]["receivers"] == target["native"]["receivers"],
-            "Receiver was not preserved after interruption"
-        );
-    }
     Ok(())
 }

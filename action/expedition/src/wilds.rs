@@ -172,7 +172,7 @@ impl Plan {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Walker {
     path: Path,
     at: Coord,
@@ -221,6 +221,7 @@ impl Walker {
         region(self.at) != prev
     }
 }
+#[derive(Clone)]
 struct Herd {
     animals: Vec<Body>,
     residents: u32,
@@ -255,6 +256,7 @@ impl Dormant for BTreeMap<Coord, Vec<Body>> {
     }
 }
 
+#[derive(Clone)]
 pub struct World {
     id: [u8; 32],
     seed: u32,

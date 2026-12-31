@@ -3,27 +3,26 @@ use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Write},
-    net::{Ipv4Addr, SocketAddrV4},
     path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver},
     thread,
     time::{Duration, Instant},
 };
-use taktvale_expedition::frontier::{
-    Mission, SAMPLE,
-    crew::{Guest, Log},
+use taktvale_expedition::{
+    frontier::{Mission, SAMPLE},
+    host::{self as expedition, Voyage},
 };
 use taktvale_host::replication::{Scene, Subscription};
 use taktvale_settlement::{
     Camp, Input, Item, Task,
-    observe::Snapshot,
-    store::session::{Client, Outcome, Role, Update},
+    host::{Guest, Outcome, Role, Snapshot, Update, Village},
 };
 
 const BUDGETS: [usize; 2] = [512, 160];
 // A guest can finish playing before we start draining its observer's rows.
 const MAX_REPLIES: usize = 4096;
+const NEVER: fn() -> bool = || false;
 
 struct Process {
     name: String,
@@ -124,7 +123,7 @@ impl Config<'_> {
         assert_eq!(row["view"]["at"], 0);
         (p, row)
     }
-    fn player(&self, end: &str, seat: usize) -> (Process, SocketAddrV4) {
+    fn player(&self, end: &str, seat: usize) -> (Process, u16) {
         let mut p = Process::spawn(
             "join",
             self.exe().args([
@@ -136,10 +135,7 @@ impl Config<'_> {
         );
         let row = p.check("waiting");
         assert_eq!(row["seat"], seat);
-        (
-            p,
-            SocketAddrV4::new(Ipv4Addr::LOCALHOST, row["port"].as_u64().unwrap() as u16),
-        )
+        (p, row["port"].as_u64().unwrap() as u16)
     }
 }
 fn snapshots(scene: &dyn Scene) -> [Value; 2] {
@@ -157,28 +153,24 @@ fn travel(cfg: &Config<'_>, end: &str) -> (Value, Vec<[Value; 2]>) {
     let mut links = vec![];
     let count = cfg.count;
     for seat in 1..=2 {
-        let (mut link, addr) = cfg.player(end, seat);
-        let mut guest = Guest::connect_buffered(
-            Log::new(Mission::read(SAMPLE.as_bytes()).unwrap()).unwrap(),
-            addr.port(),
-            (seat - 1) as u8,
-        )
-        .unwrap();
+        let (mut link, port) = cfg.player(end, seat);
+        let slot = (seat - 1) as u8;
+        let mut guest = expedition::Guest::join(port, slot, true, &mut None, NEVER).unwrap();
         assert_eq!(guest.log().boundary(), 0);
         links.push(thread::spawn(move || {
-            let mut states = vec![];
-            for i in 0..=count {
-                assert_eq!(guest.log().boundary(), i as u32);
-                if seat == 1 {
-                    states.push(snapshots(guest.log().game()));
-                }
-                if i != count {
-                    assert_eq!(guest.advance(None).unwrap().players, 3);
+            let mut game = guest.log().game().clone();
+            let mut states = vec![snapshots(&game)];
+            while !guest.ended() {
+                for turn in guest.next(|| None, NEVER).unwrap() {
+                    assert_eq!(turn.players, 3);
+                    if seat == 1 {
+                        game.step(turn.commands).unwrap();
+                        states.push(snapshots(&game));
+                    }
                 }
             }
-            assert!(guest.paused() || guest.log().done());
-            let save = guest.log().save();
-            assert_eq!(save.verify().unwrap().save(), save);
+            assert_eq!(guest.log().boundary() as usize, count);
+            let save = guest.log().recording().unwrap();
             let state = guest.log().game().digest();
             link.check("closed");
             link.finish();
@@ -213,7 +205,7 @@ impl Exact {
             images: vec![first],
         }
     }
-    fn update(&mut self, client: &Client, answer: Update) {
+    fn update(&mut self, client: &Guest, answer: Update) {
         for (input, reply) in answer.inputs {
             assert_eq!(self.map.apply(input), reply);
             self.images.push(snapshots(&Snapshot {
@@ -221,23 +213,23 @@ impl Exact {
                 cursor: self.images.len() as u64,
             }));
         }
-        assert_eq!(self.images.len() as u64, client.replica().cursor() + 1);
-        assert_eq!(&self.map, client.replica().camp());
+        assert_eq!(self.images.len() as u64, client.store().cursor() + 1);
+        assert_eq!(&self.map, client.camp());
     }
 }
-fn order(client: &mut Client, id: u32, task: Task) -> Update {
-    let input = Input::Issue(client.replica().camp().next(id, task).unwrap());
-    let result = client.submit(input).unwrap();
+fn order(client: &mut Guest, id: u32, task: Task) -> Update {
+    let input = Input::Issue(client.camp().next(id, task).unwrap());
+    let result = client.request(Some(input)).unwrap();
     assert_eq!(result.outcome, Outcome::Applied);
     result
 }
 fn settle(cfg: &Config<'_>, end: &str) -> (Value, Vec<[Value; 2]>) {
     let (mut a, a1) = cfg.player(end, 1);
-    let mut one = Client::join(a1, Role::Builder(1)).unwrap();
+    let mut one = Guest::join(a1, Role::Builder(1), &mut None, NEVER).unwrap();
     let mut history = Exact::new();
-    assert_eq!(one.replica().cursor(), 0);
+    assert_eq!(one.store().cursor(), 0);
     let (mut b, a2) = cfg.player(end, 2);
-    let mut two = Client::join(a2, Role::Builder(2)).unwrap();
+    let mut two = Guest::join(a2, Role::Builder(2), &mut None, NEVER).unwrap();
     let race = cfg.game == "race";
     let moves = if race {
         vec![
@@ -276,31 +268,31 @@ fn settle(cfg: &Config<'_>, end: &str) -> (Value, Vec<[Value; 2]>) {
             order(&mut one, 1, *task)
         } else {
             let _ = order(&mut two, 2, *task);
-            one.sync().unwrap()
+            one.request(None).unwrap()
         };
         history.update(&one, update);
     }
-    let a2 = two.sync().unwrap();
-    let a1 = one.sync().unwrap();
+    let a2 = two.request(None).unwrap();
+    let a1 = one.request(None).unwrap();
     assert_eq!(a1.race, a2.race);
     if race {
         assert_eq!(a1.race.unwrap().winner, Some(2));
     }
     history.update(&one, a1);
     for i in 0..6 {
-        if one.replica().tip() == two.replica().tip() {
+        if one.store().tip() == two.store().tip() {
             break;
         }
         assert!(i < 5);
-        two.sync().unwrap();
-        let ans = one.sync().unwrap();
+        two.request(None).unwrap();
+        let ans = one.request(None).unwrap();
         history.update(&one, ans);
     }
-    assert_eq!(one.replica().tip(), two.replica().tip());
+    assert_eq!(one.store().tip(), two.store().tip());
     assert!(history.map.ledger().balanced);
     let stamp = json!({
-        "state": history.map.digest(), "cursor": one.replica().cursor(),
-        "tip": one.replica().tip(), "orders": moves.len(),
+        "state": history.map.digest(), "cursor": one.store().cursor(),
+        "tip": one.store().tip(), "orders": moves.len(),
         "winner": a2.race.map(|v| v.winner)
     });
     drop(one);
@@ -445,7 +437,6 @@ fn main() {
     let about = info.check("capabilities");
     info.finish();
     assert_eq!(about["source"], env!("ACTION_SOURCE"));
-    assert_eq!(about["observations"], "TVR1");
     let begin = Instant::now();
     let peers = [cfg.observe(addr, 1), cfg.observe(addr, 2)];
     let start = Instant::now();

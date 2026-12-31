@@ -9,27 +9,29 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+use taktvale_expedition::host::Timeline;
+use taktvale_host::{
+    journal::{Hash, World},
+    rules,
+};
+use taktvale_settlement::Camp;
 
 fn repo() -> PathBuf {
     let action = Path::new(env!("CARGO_MANIFEST_DIR"));
     action.parent().unwrap().canonicalize().unwrap()
 }
 
-fn build(target: &Path) -> String {
+fn compiled(repo: &Path, folder: &str, args: &[&str], rule: &str) -> BTreeSet<String> {
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     let done = Command::new(env!("CARGO"))
-        .args(["build", "--quiet", "--locked", "--features", "online-play"])
-        .args(["--bin", "taktvale-online", "--target-dir"])
-        .arg(target)
+        .args(["build", "--quiet", "--locked", "--target-dir"])
+        .arg(&target)
+        .args(args)
         .env_remove("CARGO_BUILD_TARGET")
         .status()
         .unwrap();
     assert!(done.success());
-    fs::read_to_string(target.join("debug/taktvale-online.d")).unwrap()
-}
-
-fn compiled(repo: &Path) -> BTreeSet<String> {
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shipped");
-    let rule = build(&target);
+    let rule = fs::read_to_string(target.join("debug").join(rule)).unwrap();
     let target = target.canonicalize().unwrap();
     let (_, inputs) = rule.trim_end().split_once(": ").unwrap();
     inputs
@@ -49,7 +51,7 @@ fn compiled(repo: &Path) -> BTreeSet<String> {
 }
 
 #[test]
-fn the_room_identity_covers_every_file_of_the_online_build() {
+fn the_source_digest_covers_every_file_of_the_online_build() {
     let repo = repo();
     let found = sources::find(&repo).unwrap();
     assert_eq!(
@@ -57,13 +59,43 @@ fn the_room_identity_covers_every_file_of_the_online_build() {
         env!("ACTION_SOURCE")
     );
     let listed: BTreeSet<_> = found.files.into_iter().collect();
-    let compiled = compiled(&repo);
+    let online = ["--features", "online-play", "--bin", "taktvale-online"];
+    let compiled = compiled(&repo, "shipped", &online, "taktvale-online.d");
     for path in [
         "action/expedition/src/frontier/contact.rs",
-        "action/expedition/src/frames.json",
-        "action/settlement/src/frames.json",
+        "action/host/src/session/wire.rs",
     ] {
         assert!(compiled.contains(path), "{path}");
     }
     assert_eq!(compiled.difference(&listed).next(), None);
+}
+
+#[test]
+fn the_rules_digest_of_a_game_covers_every_file_of_its_rules() {
+    let repo = repo();
+    let games: [(&str, Hash, &[&str]); 2] = [
+        (
+            "expedition",
+            Timeline::RULES,
+            &[
+                "action/replay/src",
+                "action/space/content",
+                "action/space/src",
+                "physics/compound/src",
+            ],
+        ),
+        ("settlement", Camp::RULES, &["action/replay/src"]),
+    ];
+    for (game, used, shared) in games {
+        let own = format!("action/{game}");
+        let found = rules::find(&repo, &own, shared).unwrap();
+        let used: String = used.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(sources::digest(&repo, &found.files).unwrap(), used);
+        let listed: BTreeSet<_> = found.files.into_iter().collect();
+        let package = format!("taktvale-{game}");
+        let rule = format!("libtaktvale_{game}.d");
+        let compiled = compiled(&repo, "rules", &["-p", &package, "--lib"], &rule);
+        assert!(compiled.contains(&format!("{own}/src/lib.rs")));
+        assert_eq!(compiled.difference(&listed).next(), None, "{game}");
+    }
 }

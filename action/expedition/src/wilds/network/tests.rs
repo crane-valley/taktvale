@@ -16,7 +16,7 @@ use std::{
     thread,
     time::Instant,
 };
-use taktvale_host::socket::{TURN_BUDGET, address, read_before, read_slice_before};
+use taktvale_host::socket::{TURN_BUDGET, address};
 
 struct Scratch(PathBuf);
 impl Scratch {

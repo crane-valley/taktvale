@@ -1,5 +1,8 @@
-use sha2::{Digest, Sha256};
-use std::{fs, io, path::Path};
+#[path = "host/src/sources.rs"]
+mod walk;
+
+use std::{io, path::Path};
+pub use walk::Sources;
 
 const INPUTS: [&str; 25] = [
     "action/Cargo.lock",
@@ -29,54 +32,11 @@ const INPUTS: [&str; 25] = [
     "physics/compound/src",
 ];
 
-pub struct Sources {
-    pub files: Vec<String>,
-    pub folders: Vec<String>,
-}
-
 pub fn find(repo: &Path) -> io::Result<Sources> {
-    let mut found = Sources {
-        files: vec![],
-        folders: vec![],
-    };
-    for name in INPUTS {
-        visit(repo, name.to_owned(), &mut found)?;
-    }
-    found.files.sort_unstable();
-    Ok(found)
-}
-
-fn visit(repo: &Path, name: String, found: &mut Sources) -> io::Result<()> {
-    let invalid = |why| io::Error::new(io::ErrorKind::InvalidData, format!("{why}: {name}"));
-    let path = repo.join(&name);
-    let kind = fs::symlink_metadata(&path)
-        .map_err(|e| io::Error::new(e.kind(), format!("{e}: {name}")))?
-        .file_type();
-    if kind.is_file() {
-        found.files.push(name);
-    } else if kind.is_dir() {
-        for entry in fs::read_dir(&path)? {
-            let entry = entry?.file_name();
-            let entry = entry.to_str().ok_or_else(|| invalid("Non-UTF-8 name in"))?;
-            if !matches!(entry, "tests" | "tests.rs") {
-                visit(repo, format!("{name}/{entry}"), found)?;
-            }
-        }
-        found.folders.push(name);
-    } else {
-        return Err(invalid("Link or special file"));
-    }
-    Ok(())
+    walk::find(repo, &INPUTS, &[])
 }
 
 pub fn digest(repo: &Path, files: &[String]) -> io::Result<String> {
-    let mut hash = Sha256::new();
-    for name in files {
-        let data = fs::read(repo.join(name))?;
-        for part in [name.as_bytes(), &data] {
-            hash.update((part.len() as u64).to_le_bytes());
-            hash.update(part);
-        }
-    }
-    Ok(format!("{:x}", hash.finalize()))
+    let hash = walk::digest(repo, files)?;
+    Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
 }

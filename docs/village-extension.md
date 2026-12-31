@@ -92,10 +92,8 @@ can hold up to 131,072 bytes and 256 steps. Expansion allows up to
   reserve materials for later steps. Complete pending requests and
   notifications before branching.
 - A successful preview returns `inputs`, `spans`, `names`, stock order,
-  players, buildings, state digests, the new ledger and both storage tips.
-  Spans start at zero within this addition. The cursor and publication
-  ordinal are absolute. Each delivered receipt adds an ordinal without
-  consuming an input.
+  players, buildings, state digests, the new ledger and both tips.
+  Spans start at zero within this addition. The cursor is absolute.
 - A blocked step exits 1 and writes JSON to stderr. Inspect
   `problem.step`, `problem.boundary`, `problem.cause` and any
   `problem.cause.missing` in timber, stone, fruit, board, axe order.
@@ -103,20 +101,16 @@ can hold up to 131,072 bytes and 256 steps. Expansion allows up to
 
 ## Publication and recovery
 
-The [store](settlement-storage.md) takes its normal exclusive lock and
-replays the inputs and receiver updates against a private copy. It checks
-the result against the planner's full settlement and the storage
-invariants. `preview_id` binds the source tip, exact instruction bytes,
-result tip and final image using the existing TVCAMP02 settlement SHA-256
-encoding.
+The [store](settlement-storage.md) takes its exclusive lock and adds the inputs to
+a copy in memory. The result must equal the settlement of the planner.
+`preview_id` binds the tip of the source, the exact instruction bytes and the tip
+and state of the result.
 It detects stale plans. It grants no authority over a save.
 
 Publication repeats the check under the lock. Only a matching ID can
-create a new directory outside the source. The branch starts with the
-result checkpoint and its head, as for an imported save. Its exported
-bytes match applying the same inputs with the live store. It carries no
-earlier change files. After interruption, inspect the destination. A
-matching `next_tip` means the branch landed. An incomplete directory
-without a valid head is unusable. Choose a fresh path to retry. Later
+create a new directory outside the source. The branch holds the history of the
+source and the new inputs. The world appears whole under its name or not at all.
+After an interruption, inspect the destination. A matching `next_tip` means the
+branch landed. Otherwise choose a fresh path. Later
 play on either branch is independent. Keep a voyage's own village
 paired with its original receipt.

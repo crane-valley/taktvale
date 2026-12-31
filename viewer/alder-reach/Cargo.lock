@@ -276,6 +276,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "taktvale-client",
+ "taktvale-host",
  "taktvale-localization",
  "taktvale-player",
  "taktvale-settlement",

@@ -36,8 +36,8 @@ impl Observer {
         let seat = id.observer()?;
         let game = id.game();
         let scope = match game {
-            Game::Emberford => &taktvale_expedition::observe::SCOPE,
-            Game::Alder | Game::Race => &taktvale_settlement::observe::SCOPE,
+            Game::Emberford => &taktvale_expedition::host::SCOPE,
+            Game::Alder | Game::Race => &taktvale_settlement::host::SCOPE,
         };
         let sub = Subscription::new(scope, seat, budget)?;
         let mut remote = transport::prepare(&id, &addresses(endpoint)?, relayed)?;

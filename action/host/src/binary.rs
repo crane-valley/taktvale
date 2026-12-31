@@ -6,19 +6,6 @@ mod tests;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Bounds;
 
-#[derive(Debug, Eq, PartialEq)]
-pub enum DecodeError {
-    Length,
-    Tag,
-    Reserved,
-}
-
-impl From<Bounds> for DecodeError {
-    fn from(_: Bounds) -> Self {
-        Self::Length
-    }
-}
-
 impl From<Bounds> for io::Error {
     fn from(_: Bounds) -> Self {
         io::ErrorKind::InvalidData.into()
@@ -37,6 +24,10 @@ pub struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Self(bytes)
+    }
+
+    pub fn left(&self) -> usize {
+        self.0.len()
     }
 
     pub fn take(&mut self, len: usize) -> Result<&'a [u8], Bounds> {

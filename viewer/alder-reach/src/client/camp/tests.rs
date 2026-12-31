@@ -144,7 +144,7 @@ fn closing_an_active_host_waits_for_the_accepted_operation() -> Result<()> {
             .as_nanos()
     ));
     let mut g = fresh()?;
-    let store = Store::create(&path, g.world.map().clone())?;
+    let store = found(g.world.map())?.create(&path)?;
     let d = Root(path);
     g.host = Some(host::Host::start(store)?);
     choose(&mut g, 100)?;
@@ -306,17 +306,17 @@ fn scenery_stays_the_same_until_a_harvest() -> Result<()> {
 #[test]
 fn a_network_window_obeys_its_assigned_seat_and_displays_remote_work() -> Result<()> {
     use crate::online::{Link, serve};
-    use store::session::{Role, endpoint};
+    use taktvale_settlement::host::Clock;
     let path = env::temp_dir().join(format!("taktvale-alder-roles-{}", std::process::id()));
     fs::create_dir(&path)?;
     let d = Root(path);
     let mut player = fresh()?;
     let mut watch = fresh()?;
-    let store = Store::create(&d.0.join("world"), player.world.map().clone())?;
-    serve(store, endpoint("127.0.0.1:0")?, |addr| {
-        let (local, _, _) = Link::start(addr, Role::Builder(1))?;
+    let store = found(player.world.map())?.create(&d.0.join("world"))?;
+    serve(store, 0, Clock::Live, |port| {
+        let (local, _, _) = Link::start(port, Role::Builder(1))?;
         player.attach(local);
-        watch.attach(Link::start(addr, Role::Observer)?.0);
+        watch.attach(Link::start(port, Role::Observer)?.0);
         player.button(Key::Digit2)?;
         assert_eq!(player.seat, 0);
         watch.button(Key::Digit2)?;

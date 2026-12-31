@@ -1,9 +1,12 @@
 use super::*;
-use taktvale_expedition::frontier::{
-    self, Mission,
-    crew::{Log, Recording},
+use taktvale_expedition::{
+    frontier::{Mission, SAMPLE, Timeline},
+    host::{Log, Recording, Voyage},
 };
-use taktvale_settlement::{Plan, store::Store};
+use taktvale_settlement::{
+    Plan,
+    host::{Store, Village, found},
+};
 
 fn request(game: &str, from: u32, through: u32) -> Value {
     json!({"version":1,"game":game,"observed":{"sample":true},"from":from,"through":through})
@@ -31,12 +34,15 @@ fn call(client: &mut Client, name: &str, req: &Value) -> Value {
 }
 
 fn expedition(root: &Path) {
-    drop(
-        Log::new(Mission::read(frontier::SAMPLE.as_bytes()).unwrap())
-            .unwrap()
-            .persist(root)
-            .unwrap(),
-    );
+    let mission = Mission::read(SAMPLE.as_bytes()).unwrap();
+    let log = Timeline::begin(mission, None).unwrap();
+    drop(log.create(root).unwrap());
+}
+
+fn village(root: &Path) -> Plan {
+    let plan = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
+    drop(found(&plan.map).unwrap().create(root).unwrap());
+    plan
 }
 
 #[test]
@@ -145,8 +151,7 @@ fn a_single_client_compares_both_writers_to_the_existing_replay_views() {
     for (game, end) in [("alder-reach", 64), ("emberford", 32)] {
         let path = tmp.0.join(game);
         if game == "alder-reach" {
-            let p = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
-            drop(Store::create(&path, p.map).unwrap());
+            village(&path);
         } else {
             expedition(&path);
         }
@@ -177,15 +182,9 @@ fn a_single_client_compares_both_writers_to_the_existing_replay_views() {
             assert_eq!(effects["statuses"].as_array().unwrap().len(), 64);
             let acks = effects["acknowledgements"].as_array().unwrap();
             assert_eq!(acks.len(), 29);
-            assert!(acks.iter().all(|ack| ack["publish_delivery"] == true));
-            assert_eq!(confirmed["selected"]["ordinal"], 93);
             assert_eq!(
                 confirmed["selected"]["tip"],
                 Store::open(&path).unwrap().tip()
-            );
-            assert_eq!(
-                confirmed["selected"]["native"]["receivers"][0]["through"],
-                27
             );
         }
         fs::remove_dir_all(path).unwrap();
@@ -247,9 +246,9 @@ fn only_a_host_chosen_existing_tree_is_read_and_invalid_requests_never_publish()
     );
     assert_eq!(lock.boundary(), 0);
     drop(lock);
-    fs::write(path.join("turns.tvf"), b"torn").unwrap();
+    fs::write(path.join("world.tvw"), b"torn").unwrap();
     assert_eq!(write(&path, &valid, &id, 5)["reason"], "store_invalid");
-    assert_eq!(fs::read(path.join("turns.tvf")).unwrap(), b"torn");
+    assert_eq!(fs::read(path.join("world.tvw")).unwrap(), b"torn");
     fs::remove_dir_all(path).unwrap();
 }
 
@@ -269,7 +268,7 @@ fn placed_saves_survive_cli_and_mcp_and_an_unverified_suffix_never_writes() {
             .take()
     };
     let start = Recording::read(place("0").to_string().as_bytes()).unwrap();
-    drop(start.restore().unwrap().persist(&path).unwrap());
+    drop(start.restore().unwrap().create(&path).unwrap());
     let world = place("8");
     let mut req = request("emberford", 0, 8);
     req["observed"] = json!({"world_save":world});
@@ -282,7 +281,7 @@ fn placed_saves_survive_cli_and_mcp_and_an_unverified_suffix_never_writes() {
     let mut bad = req.clone();
     bad["through"] = json!(1);
     bad["observed"] = json!({"save":world["expedition"]});
-    assert_eq!(write(&path, &bad, id, 4)["reason"], "placement_mismatch");
+    assert_eq!(write(&path, &bad, id, 4)["reason"], "start_mismatch");
     bad["observed"]["save"]["trace"] = json!("0".repeat(64));
     assert_eq!(
         write(&path, &bad, id, 2)["error"]["code"],
@@ -307,8 +306,7 @@ fn a_lost_write_reply_is_resolved_by_recovery_without_repeating_the_write() {
         if game == "emberford" {
             expedition(&path);
         } else {
-            let p = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
-            drop(Store::create(&path, p.map).unwrap());
+            village(&path);
         }
         let req = request(game, 0, 3);
         let preview = recover(&path, &req);
@@ -369,14 +367,13 @@ fn missing_prefixes_under_both_rules_return_the_first_unavailable_boundary() {
 }
 
 #[test]
-fn paged_previews_distinguish_the_first_delivery_from_retained_acknowledgements() {
+fn paged_previews_list_every_repeated_acknowledgement() {
     let tmp = Root::new("project-paged");
     let path = tmp.0.join("store");
-    let mut plan = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
-    drop(Store::create(&path, plan.map.clone()).unwrap());
+    let mut plan = village(&path);
     plan.inputs.truncate(36);
     let ack = plan.inputs[35];
-    plan.inputs.extend(std::iter::repeat_n(ack, 300));
+    plan.inputs.extend(std::iter::repeat_n(ack, 600));
     let mut req = request("alder-reach", 0, plan.inputs.len() as u32);
     req["observed"] = json!({"plan":plan});
     let mut client = tmp.client(&["--project-store", "store"]);
@@ -385,9 +382,8 @@ fn paged_previews_distinguish_the_first_delivery_from_retained_acknowledgements(
     let preview = paging::assemble(first, |args| Ok(client.call("page", args))).unwrap();
     assert_eq!(preview, recover(&path, &req));
     let acks = preview["effects"]["acknowledgements"].as_array().unwrap();
-    assert_eq!(acks.len(), 301);
-    assert_eq!(acks[0]["publish_delivery"], true);
-    assert!(acks[1..].iter().all(|a| a["publish_delivery"] == false));
+    assert_eq!(acks.len(), 601);
+    assert!(acks.iter().all(|ack| ack["key"] == acks[0]["key"]));
     assert_eq!(Store::open(&path).unwrap().cursor(), 0);
     fs::remove_dir_all(path).unwrap();
 }
@@ -415,18 +411,13 @@ fn store_flags_cannot_mix_authorities_or_use_malformed_grants() {
 }
 
 #[test]
-fn a_mid_batch_io_failure_requires_a_new_preview_for_only_the_remainder() {
+fn a_failed_write_uses_up_its_grant_and_leaves_the_old_history() {
     let tmp = Root::new("project-interrupted");
     let path = tmp.0.join("store");
-    let plan = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
-    Store::create(&path, plan.map.clone())
-        .unwrap()
-        .run_plan(&plan, 29)
-        .unwrap();
-    // A directory at the next delta prevents the native writer from replacing that slot.
-    let blocked = path.join("change-32.tvc");
+    village(&path);
+    let blocked = path.join("staging.tmp");
     fs::create_dir(&blocked).unwrap();
-    let req = request("alder-reach", 29, 35);
+    let req = request("alder-reach", 0, 35);
     let proposal = recover(&path, &req);
     let id = proposal["approval"].as_str().unwrap();
     let mut client = tmp.client(&["--project-store", "store", "--allow-project-write", id]);
@@ -434,10 +425,6 @@ fn a_mid_batch_io_failure_requires_a_new_preview_for_only_the_remainder() {
     assert_eq!(stopped["status"], "incomplete");
     assert_eq!(stopped["outcome"], "uncertain");
     assert_eq!(stopped["reason"], "store_denied");
-    assert_eq!(
-        stopped["attempt"],
-        json!({"stage":"publish","completed_through":31,"completed_ordinal":31,"attempting_through":32})
-    );
     for key in ["selected", "effects", "approval"] {
         assert!(stopped.get(key).is_none());
     }
@@ -445,27 +432,9 @@ fn a_mid_batch_io_failure_requires_a_new_preview_for_only_the_remainder() {
         call(&mut client, "project_write", &req)["error"]["code"],
         "write_denied"
     );
-    let prefix = call(&mut client, "project_recover", &req);
-    assert_eq!(prefix["outcome"], "partial");
-    assert_eq!(prefix["selected"]["boundary"], 31);
-    assert!(prefix.get("approval").is_none());
-    assert_eq!(
-        prefix,
-        invoke_in(
-            &["project", "recover", "store"],
-            req.to_string().as_bytes(),
-            5,
-            Some(&tmp.0)
-        )
-    );
+    assert_eq!(call(&mut client, "project_recover", &req), proposal);
     fs::remove_dir(&blocked).unwrap();
-    assert_eq!(write(&path, &req, id, 4)["reason"], "stale_position");
-    let suffix = request("alder-reach", 31, 35);
-    let fresh = recover(&path, &suffix);
-    assert_ne!(fresh["approval"], id);
-    assert_eq!(fresh["selected"], prefix["selected"]);
-    assert_eq!(fresh["target"], proposal["target"]);
-    let end = write(&path, &suffix, fresh["approval"].as_str().unwrap(), 0);
+    let end = write(&path, &req, id, 0);
     assert_eq!(end["selected"], proposal["target"]);
     assert_eq!(recover(&path, &req)["outcome"], "selected");
     fs::remove_dir_all(&path).unwrap();

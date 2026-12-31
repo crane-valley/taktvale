@@ -157,8 +157,8 @@ into the existing writers on disposable copies.
 
 | Project | What the client must distinguish |
 | --- | --- |
-| Emberford | A confirmed command prefix, mission, trace and local and world clocks. The [tape](../action/expedition/src/frontier/crew/store.rs) retains three command bytes of a four-byte turn. A matching prefix alone cannot establish who submitted it. Interrupt each publication step and check the selected prefix after reopening. |
-| Alder Reach | Input cursor, durable revision, tip, receipt and delivery. The [delivery test](../action/settlement/src/store/tests.rs) permits cursor 35 and revision 36 before acknowledgement. Preserve the single delivery. Apply only a valid acknowledgement under the original retention and conflict rules. |
+| Emberford | A confirmed command prefix, mission, trace and local and world clocks. The [journal](world-journal.md) keeps three command bytes for each turn. A matching prefix alone cannot establish who submitted it. Interrupt each step of a write and check the selected prefix after reopening. |
+| Alder Reach | Input cursor, tip, receipts and their acknowledgement. Apply only a valid acknowledgement under the original retention and conflict rules. |
 
 A rejection requires proof of no durable changes. Report any partial commit
 with its exact step. If the outcome is in doubt, stop the writer, withhold

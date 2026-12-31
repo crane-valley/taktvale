@@ -4,7 +4,7 @@ use taktvale_expedition::frontier::{
 };
 use taktvale_settlement::{
     Id,
-    store::{Delivery, Shipment, Store},
+    host::{Delivery, Depot, Shipment, Store, Village},
 };
 
 type Result<T> = std::result::Result<T, &'static str>;

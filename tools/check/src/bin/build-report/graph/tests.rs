@@ -359,8 +359,8 @@ fn mixed_sources_cannot_hide_a_missing_generator_edge() -> Result<()> {
 }
 
 #[test]
-fn codecs_are_required_for_each_game_in_a_product_with_a_host() -> Result<()> {
-    let codecs = |product: &str, compiled: &[&str]| -> Result<Vec<String>> {
+fn rule_digests_are_required_for_each_game_in_a_product_with_a_host() -> Result<()> {
+    let digests = |product: &str, compiled: &[&str]| -> Result<Vec<String>> {
         let build = capture::Capture {
             product: product.into(),
             compiled: compiled
@@ -373,22 +373,22 @@ fn codecs_are_required_for_each_game_in_a_product_with_a_host() -> Result<()> {
         let missing: Vec<String> = serde_json::from_value(report["missing"].clone())?;
         Ok(missing
             .into_iter()
-            .filter(|name| name.ends_with("/frames.rs"))
+            .filter(|name| name.ends_with("/rules.sha256"))
             .collect())
     };
     let (host, trip, camp) = ("action/host", "action/expedition", "action/settlement");
     assert_eq!(
-        codecs("taktvale", &[host, trip, camp])?,
+        digests("taktvale", &[host, trip, camp])?,
         [
-            "generated:expedition/frames.rs",
-            "generated:settlement/frames.rs"
+            "generated:expedition/rules.sha256",
+            "generated:settlement/rules.sha256"
         ]
     );
     assert_eq!(
-        codecs("taktvale-alder", &[host, camp])?,
-        ["generated:settlement/frames.rs"]
+        digests("taktvale-alder", &[host, camp])?,
+        ["generated:settlement/rules.sha256"]
     );
-    assert!(codecs("taktvale-settlement-check", &[camp])?.is_empty());
+    assert!(digests("taktvale-settlement-check", &[camp])?.is_empty());
     Ok(())
 }
 

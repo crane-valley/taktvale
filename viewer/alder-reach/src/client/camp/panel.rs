@@ -361,7 +361,7 @@ fn recipes(ui: &mut Hud, words: Words<'_>) {
     guide(4, &controls);
 }
 
-fn contest(ui: &mut Hud, words: Words<'_>, race: store::session::Race) {
+fn contest(ui: &mut Hud, words: Words<'_>, race: Race) {
     let player;
     let heading = if let Some(winner) = race.winner {
         player = winner.to_string();

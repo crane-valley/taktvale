@@ -15,28 +15,34 @@ const BELLBACK: Generated = Generated {
         "physics/compound/src/cook.rs",
     ],
 };
-const FRAMES: [(&str, Generated); 2] = [
+const RULES: [(&str, Generated); 2] = [
     (
         "action/expedition",
         Generated {
-            recipe: "generated:expedition/frames.rs",
-            path: "action/expedition/frames.rs",
+            recipe: "generated:expedition/rules.sha256",
+            path: "action/expedition/rules.sha256",
             inputs: &[
                 "action/expedition/build.rs",
-                "action/expedition/src/frames.json",
-                "action/host/src/schema.rs",
+                "action/expedition/src/hunt.rs",
+                "action/host/src/rules.rs",
+                "action/host/src/sources.rs",
+                "action/replay/src/replay.rs",
+                "action/space/src/units.rs",
+                "physics/compound/src/cook.rs",
             ],
         },
     ),
     (
         "action/settlement",
         Generated {
-            recipe: "generated:settlement/frames.rs",
-            path: "action/settlement/frames.rs",
+            recipe: "generated:settlement/rules.sha256",
+            path: "action/settlement/rules.sha256",
             inputs: &[
-                "action/host/src/schema.rs",
+                "action/host/src/rules.rs",
+                "action/host/src/sources.rs",
+                "action/replay/src/replay.rs",
                 "action/settlement/build.rs",
-                "action/settlement/src/frames.json",
+                "action/settlement/src/economy.rs",
             ],
         },
     ),
@@ -59,9 +65,9 @@ fn required(c: &Capture, dir: &str) -> Vec<&'static Generated> {
         required.push(&BELLBACK);
     }
     if c.compiled.contains_key("action/host") {
-        for (game, frames) in &FRAMES {
+        for (game, rules) in &RULES {
             if c.compiled.contains_key(*game) {
-                required.push(frames);
+                required.push(rules);
             }
         }
     }
@@ -101,7 +107,7 @@ fn forbidden(c: &Capture, dir: &str) -> Names {
 // Check actual compiler inputs as well as Cargo edges. A path import or an
 // embedded asset can bypass a perfectly clean production package graph.
 fn foreign(c: &Capture, dir: &str) -> Names {
-    const RULES: [&str; 3] = ["action/", "formats/", "physics/"];
+    const SHARED: [&str; 3] = ["action/", "formats/", "physics/"];
     let own: &[&str] = match dir {
         "action/expedition" => &[
             "action/Cargo.",
@@ -129,7 +135,7 @@ fn foreign(c: &Capture, dir: &str) -> Names {
     c.inputs
         .keys()
         .chain(c.generated.keys())
-        .filter(|name| RULES.iter().any(|folder| name.starts_with(folder)))
+        .filter(|name| SHARED.iter().any(|folder| name.starts_with(folder)))
         .filter(|name| !own.iter().any(|folder| name.starts_with(folder)))
         .cloned()
         .collect()

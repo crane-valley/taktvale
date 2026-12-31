@@ -1,8 +1,32 @@
-use crate::publication::{Files, Reader};
+use crate::{
+    journal::{Journal, World},
+    publication::{Files, Reader, faults},
+};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{io, path::Path};
+
+/// A whole history that may replace the shorter one in a stored world.
+pub trait Proposal {
+    type World: World;
+    const GAME: &'static str;
+
+    fn journal(&self) -> Result<Journal<Self::World>, Failure>;
+    fn view(journal: &Journal<Self::World>) -> View;
+    /// What the events after `stored` do, or why they may not be written.
+    fn effects(
+        stored: &Journal<Self::World>,
+        proposed: &Journal<Self::World>,
+    ) -> Result<Value, &'static str>;
+}
+
+/// What a game tells about one of its worlds.
+pub struct View {
+    pub state: String,
+    pub trace: Option<String>,
+    pub native: Value,
+}
 
 pub trait Target {
     fn project(&self, request: Request<'_>) -> Result<Report, Failure>;
@@ -35,8 +59,6 @@ impl From<io::Error> for Failure {
 #[derive(Debug, Eq, PartialEq, Serialize)]
 pub struct Position {
     pub boundary: u64,
-    pub phase: &'static str,
-    pub ordinal: u64,
     pub tip: String,
     pub state: String,
     pub trace: Option<String>,
@@ -44,60 +66,32 @@ pub struct Position {
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
-pub struct Selection {
-    pub selected: Position,
-    pub pending_repairs: Vec<String>,
-}
-
-#[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Report {
     Ready {
-        #[serde(flatten)]
-        store: Selection,
+        selected: Position,
         target: Position,
         effects: Value,
         approval: String,
     },
-    Selected(Selection),
-    Partial(Selection),
+    Selected {
+        selected: Position,
+    },
+    Partial {
+        selected: Position,
+    },
     Refused {
-        #[serde(flatten)]
-        store: Selection,
+        selected: Position,
         reason: &'static str,
     },
     Applied {
-        #[serde(flatten)]
-        store: Selection,
+        selected: Position,
         effects: Value,
     },
+    /// The world holds the old or the new history. Only another read tells which.
     Uncertain {
-        attempt: Attempt,
         reason: &'static str,
     },
-}
-
-#[derive(Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WriteStage {
-    Publish,
-    Readback,
-}
-
-#[derive(Debug, Eq, PartialEq, Serialize)]
-pub struct Attempt {
-    pub stage: WriteStage,
-    pub completed_through: u64,
-    pub completed_ordinal: u64,
-    pub attempting_through: u64,
-}
-
-pub struct Prepared<F> {
-    pub current: Selection,
-    pub target: Position,
-    pub problem: Option<&'static str>,
-    pub effects: Value,
-    pub publish: F,
 }
 
 pub struct Request<'a> {
@@ -107,69 +101,78 @@ pub struct Request<'a> {
     pub approval: Option<&'a str>,
 }
 
-impl Request<'_> {
-    pub fn run<F>(
-        self,
-        game: &str,
-        prepare: impl FnOnce(&Reader) -> Result<Prepared<F>, Failure>,
-    ) -> Result<Report, Failure>
-    where
-        F: FnOnce(Files, &mut Attempt) -> io::Result<Selection>,
-    {
+fn position<P: Proposal>(journal: &Journal<P::World>) -> Position {
+    let View {
+        state,
+        trace,
+        native,
+    } = P::view(journal);
+    Position {
+        boundary: journal.position().at,
+        tip: journal.tip(),
+        state,
+        trace,
+        native,
+    }
+}
+
+impl<P: Proposal> Target for P {
+    fn project(&self, request: Request<'_>) -> Result<Report, Failure> {
+        let proposed = self.journal()?;
         let shared;
-        let writer = self
+        let writer = request
             .approval
-            .map(|_| Files::acquire(self.root, false))
+            .map(|_| Files::acquire(request.root, false))
             .transpose()?;
         let reader = match &writer {
             Some(files) => files.reader(),
             None => {
-                shared = Reader::shared(self.root)?;
+                shared = Reader::shared(request.root)?;
                 &shared
             }
         };
-        let Prepared {
-            current: store,
-            target,
-            problem,
-            effects,
-            publish,
-        } = prepare(reader)?;
-        let at = store.selected.boundary;
-        let through = target.boundary;
-        let from = u64::from(self.from);
-        let reason = if from > through {
+        let stored = Journal::load(reader)?;
+        let selected = position::<P>(&stored);
+        let (from, at) = (u64::from(request.from), selected.boundary);
+        let through = proposed.position().at;
+        let refusal = if from > through {
             Some("invalid_range")
         } else if at < from {
             Some("before_start")
         } else if at > through {
             Some("past_target")
+        } else if stored.start() != proposed.start() {
+            Some("start_mismatch")
+        } else if !stored.leads_to(&proposed) {
+            Some("history_mismatch")
+        } else if writer.is_some() && (at == through || at != from) {
+            Some("stale_position")
         } else {
-            problem
+            None
         };
-        if let Some(reason) = reason {
-            return Ok(Report::Refused { store, reason });
+        let effects = match refusal {
+            Some(reason) => Err(reason),
+            None => P::effects(&stored, &proposed),
+        };
+        let effects = match effects {
+            Ok(effects) => effects,
+            Err(reason) => return Ok(Report::Refused { selected, reason }),
+        };
+        if at == through {
+            return Ok(Report::Selected { selected });
         }
-        if at == through || at != from {
-            return Ok(if writer.is_some() {
-                Report::Refused {
-                    store,
-                    reason: "stale_position",
-                }
-            } else if store.selected == target {
-                Report::Selected(store)
-            } else {
-                Report::Partial(store)
-            });
+        if at != from {
+            return Ok(Report::Partial { selected });
         }
+        let target = position::<P>(&proposed);
         let root = reader.root().to_str().ok_or(Failure::Store("store_path"))?;
         let binding = serde_json::to_vec(&(
-            "taktvale-project-write-1",
+            "taktvale-project-write-2",
             root,
-            game,
-            self.revision,
-            self.from,
-            &store,
+            P::GAME,
+            request.revision,
+            from,
+            &selected,
             &target,
             &effects,
         ))
@@ -177,36 +180,34 @@ impl Request<'_> {
         let approval = format!("{:x}", Sha256::digest(binding));
         let Some(files) = writer else {
             return Ok(Report::Ready {
-                store,
+                selected,
                 target,
                 effects,
                 approval,
             });
         };
-        if self.approval != Some(&approval) {
+        if request.approval != Some(&approval) {
             return Ok(Report::Refused {
-                store,
+                selected,
                 reason: "approval_mismatch",
             });
         }
-        let mut attempt = Attempt {
-            stage: WriteStage::Publish,
-            completed_through: at,
-            completed_ordinal: store.selected.ordinal,
-            attempting_through: through,
-        };
-        Ok(match publish(files, &mut attempt) {
-            Ok(view) if !view.pending_repairs.is_empty() => Report::Uncertain {
-                attempt,
-                reason: "readback_needs_repair",
-            },
-            Ok(store) if store.selected == target => Report::Applied { store, effects },
-            Ok(_) => Report::Uncertain {
-                attempt,
-                reason: "readback_mismatch",
-            },
+        let written = proposed.settle(files).and_then(|journal| {
+            faults::point("project", "readback")?;
+            Journal::load(journal.files().ok_or(io::ErrorKind::NotFound)?.reader())
+        });
+        Ok(match written {
+            Ok(journal) => {
+                let selected = position::<P>(&journal);
+                if selected == target {
+                    Report::Applied { selected, effects }
+                } else {
+                    Report::Uncertain {
+                        reason: "readback_mismatch",
+                    }
+                }
+            }
             Err(err) => Report::Uncertain {
-                attempt,
                 reason: storage_reason(err),
             },
         })

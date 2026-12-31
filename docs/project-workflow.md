@@ -267,27 +267,24 @@ and traces are exact.
 
 For each case a native settlement process advances an uninterrupted
 control. The common writer must preview exactly that target. Only this
-test approves writes on the new fixture worlds. The pause points exist
+test approves writes on the new fixture worlds. The pause point exists
 in the test executable of the [project writers](../action/tests/project.rs).
-The production CLI has no fault switch. A separate reader must report `store_busy` while the child holds
-the lock. If that probe hangs, fail after 15 seconds and reap both
-processes. After observing contention, kill and reap the writer before
+The production CLI has no fault switch. A separate reader must report
+`store_busy` while the child holds the lock. If that probe hangs, fail after
+15 seconds and reap both processes. Then kill and reap the writer before
 preserving the whole directory.
 
-The fixed reference starts at input 37, publication 55. It stops after
-delivery of `[2,1,12]` at publication 56. The input cursor is still 37.
-Reject the old grant as `approval_mismatch`. Review a fresh proposal
-bound to the original directory. Only the acknowledgement is left.
-Its commit must preserve every receiver digest at publication 57.
+The fixed reference starts at input 37. The writer saves the acknowledgement of
+`[2,1,12]` and is killed before it can reply. Both the live world and its copy
+must hold input 38 whole. The old grant is refused as `stale_position`, and the
+refusal changes no file.
 
-Reopen the preserved copy without repairing it. Complete the remaining
-work on the disposable original. Compare tip, ordinal, clocks, receipts,
+Complete the remaining inputs on the live world. Compare tip, clocks, receipts,
 state and trace with the control. Reread the selection in another process.
-Compare every final store path and file digest against uninterrupted
-play. The report records the SHA-256 of that sorted inventory.
-The requester remains unknown. On undo, probe the edited world with the
-older input. The fixed run requires `past_target`. Other edits can also
-produce `map_mismatch` or `history_mismatch` when the stored boundary is
+Compare the export of the world with that of uninterrupted play. The report
+records its SHA-256. The requester remains unknown. On undo, probe the edited
+world with the older input. The fixed run requires `past_target`. Other edits can
+also produce `start_mismatch` or `history_mismatch` when the stored boundary is
 in range. Earlier case files must stay byte-identical.
 
 ## Check package changes
@@ -311,9 +308,8 @@ and SHA-256 of each ZIP and `files.json` for the complete kit inventory.
 
 ## Reference check
 
-On the fixture from `39a9c1f`, each settlement kit had 159 files. The
-rule edit changed the last publication from 124 to 127. Undo reproduced
-every installed byte. The recovered store matched all 102 control files.
+On the fixture from `39a9c1f`, each settlement kit had 159 files. Undo
+reproduced every installed byte.
 
 The comparison regenerated these products in each case. Only the rule
 edit changed the common product. Only the camera edit changed the view.

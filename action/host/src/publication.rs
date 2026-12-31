@@ -1,6 +1,6 @@
-#[cfg(feature = "faults")]
+#[cfg(any(test, feature = "faults"))]
 pub mod faults;
-#[cfg(not(feature = "faults"))]
+#[cfg(not(any(test, feature = "faults")))]
 pub mod faults {
     use std::io;
 
@@ -73,12 +73,20 @@ fn verify(path: &Path, expected: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 fn sync_dir(dir: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
+    File::open(dir)?.sync_all()
+}
+#[cfg(windows)]
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    // Windows flushes a directory only through a handle with write access.
+    OpenOptions::new()
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)?
+        .sync_all()
 }
 fn parent(path: &Path) -> &Path {
     path.parent()
@@ -188,13 +196,13 @@ impl Files {
             fs::remove_file(&temp)?;
         }
         let mut f = File::create_new(&temp)?;
-        #[cfg(feature = "faults")]
+        #[cfg(any(test, feature = "faults"))]
         {
             f.write_all(&bytes[..bytes.len() / 2])?;
             faults::point(name, "partial")?;
             f.write_all(&bytes[bytes.len() / 2..])?;
         }
-        #[cfg(not(feature = "faults"))]
+        #[cfg(not(any(test, feature = "faults")))]
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);

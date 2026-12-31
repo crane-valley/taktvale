@@ -8,10 +8,14 @@ fn main() {
         .expect("compile Bellback physics");
     fs::write(out.join("bellback.tvcp"), rig.cook()).expect("write Bellback physics");
     #[cfg(feature = "host")]
-    {
-        println!("cargo:rerun-if-changed=src/frames.json");
-        let frames = taktvale_host::schema::generate(include_str!("src/frames.json"))
-            .expect("validate the fixed wire schema");
-        fs::write(out.join("frames.rs"), frames).expect("write wire codecs");
-    }
+    taktvale_host::rules::write(
+        "action/expedition",
+        &[
+            "action/replay/src",
+            "action/space/content",
+            "action/space/src",
+            "physics/compound/src",
+        ],
+    )
+    .expect("digest the expedition rules");
 }

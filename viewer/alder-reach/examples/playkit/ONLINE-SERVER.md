@@ -9,8 +9,8 @@ Run the commands below in the extracted Taktvale directory. Use
 installation in an access-controlled directory. In the examples the
 organizer owns a private directory called `../private`.
 
-1. Check the source identifier with `./taktvale-online info`. All peers
-   must use the same source. For a two-player building race run
+1. Run `./taktvale-online info`. The entry of your game under `sessions`
+   must be the same for all peers. For a two-player building race run
    `./taktvale-online provision race 2 ../private/room`. Substitute
    `emberford` or `alder` and a seat count from 2 through 4 for co-op.
 2. Privately deliver each numbered player directory only to its owner.

@@ -22,16 +22,17 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_expedition::frontier::{
-    self, Mission,
-    crew::{Host, Log},
+use taktvale_expedition::{
+    frontier::{self, Log, Mission, Timeline},
+    host::{self as expedition, Voyage},
+};
+use taktvale_host::{
+    journal::{Hash, hex},
+    publication, session,
 };
 use taktvale_settlement::{
-    self, Plan,
-    store::{
-        Store,
-        session::{Clock, Server},
-    },
+    self, Camp, Plan,
+    host::{self as settlement, Clock, Store, Village},
 };
 
 #[derive(Serialize, Deserialize, Clone, Copy, Eq, PartialEq)]
@@ -50,6 +51,12 @@ impl Game {
             ));
         }
         Ok(())
+    }
+    fn session(self) -> Hash {
+        match self {
+            Self::Emberford => session::identity::<Timeline>(),
+            Self::Alder | Self::Race => session::identity::<Camp>(),
+        }
     }
     fn folder(self) -> &'static str {
         match self {
@@ -106,11 +113,13 @@ fn stop_signal() -> io::Result<Arc<AtomicBool>> {
 fn start(game: Game, seats: u8, dir: &Path, observers: bool) -> io::Result<()> {
     identity::provision(game, seats, dir, observers)?;
     report(
-        json!({"event":"issued","game":game,"seats":seats,"observers":observers,"source":env!("ACTION_SOURCE")}),
+        json!({"event":"issued","game":game,"seats":seats,"observers":observers,
+            "session":hex(&game.session()),"source":env!("ACTION_SOURCE")}),
     )
 }
-fn expedition() -> io::Result<Log> {
-    Log::new(Mission::read(frontier::SAMPLE.as_bytes()).map_err(invalid)?)
+fn departure() -> io::Result<Log> {
+    let mission = Mission::read(frontier::SAMPLE.as_bytes()).map_err(invalid)?;
+    Timeline::begin(mission, None)
 }
 
 fn host(
@@ -137,7 +146,7 @@ fn host(
         _ => return Err(invalid("Use --listen or --relay")),
     };
     if let Some(boundary) = until
-        && (boundary == 0 || boundary > expedition()?.game().mission().ticks)
+        && (boundary == 0 || boundary > departure()?.game().mission().ticks)
     {
         return Err(invalid("Select a boundary within this expedition"));
     }
@@ -153,74 +162,58 @@ fn host(
     let ready = |cursor: u64| {
         report(
             json!({"event":"hosting","game":game,"seats":seats,"endpoint":endpoint,
-        "relayed":method=="--relay","observers":observers,"cursor":cursor,"source":env!("ACTION_SOURCE")}),
+        "relayed":method=="--relay","observers":observers,"cursor":cursor,
+        "session":hex(&game.session()),"source":env!("ACTION_SOURCE")}),
         )
     };
     if !resume {
         std::fs::create_dir(root)?;
     }
-    let path = taktvale_host::publication::directory(root)?.join(game.folder());
-    if game == Game::Emberford {
+    let path = publication::directory(root)?.join(game.folder());
+    let (cursor, tip, state, traffic) = if game == Game::Emberford {
+        let start = departure()?;
         let log = if resume {
             Log::open(&path)?
         } else {
-            expedition()?.persist(&path)?
+            departure()?.create(&path)?
         };
-        if log.game().mission() != expedition()?.game().mission()
-            || log.placement().is_some()
+        if log.start() != start.start()
             || until.is_some_and(|n| n <= log.boundary() || n > log.game().mission().ticks)
         {
             return Err(invalid(
                 "Expected an unfinished Emberford departure and a later boundary",
             ));
         }
-        let mut server = Host::serve(log, seats, false, admission, observations)?;
-        ready(u64::from(server.log().boundary()))?;
-        let mut launched = false;
-        while !stopped() && !server.log().done() && until != Some(server.log().boundary()) {
-            if !launched || server.connected() == 0 {
-                server.poll()?;
-                if !server.ready() {
-                    thread::sleep(Duration::from_millis(5));
-                    continue;
-                }
-                launched = true;
-            }
-            let next = Instant::now() + Duration::from_secs_f64(1. / 60.);
-            server.advance_until(None, until)?;
-            if let Some(left) = next.checked_duration_since(Instant::now()) {
-                thread::sleep(left);
-            }
+        let mut host = expedition::Host::open(log, seats, false, admission, observations)?;
+        ready(host.log().position().at)?;
+        if host.gather(stopped)? {
+            host.run(until, stopped, || None, |_, _| Ok(()))?;
         }
-        if !server.log().done() && until != Some(server.log().boundary()) {
-            server.pause()?;
-        }
-        let end = json!({"event":"stopped","game":game,"cursor":server.log().boundary(),
-            "state":server.log().game().digest(),"traffic":server.traffic()});
-        drop(server);
-        stopped_report(end, active)
+        let (log, traffic) = host.finish()?;
+        let state = log.game().digest();
+        (log.position().at, log.tip(), state, json!(traffic))
     } else {
         let sample = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).map_err(invalid)?;
         let store = if resume {
             Store::open(&path)?
         } else {
-            Store::create(&path, sample.map)?
+            settlement::found(&sample.map)?.create(&path)?
         };
         let clock = if game == Game::Race {
             Clock::Race
         } else {
             Clock::Live
         };
-        let mut server = Server::serve(store, clock, admission, observations)?;
-        server.prepare()?;
-        ready(server.store().cursor())?;
-        server.run(stopped)?;
-        let store = server.store();
-        let end = json!({"event":"stopped","game":game,"cursor":store.cursor(),"tip":store.tip(),
-            "state":store.camp().digest()});
-        drop(server);
-        stopped_report(end, active)
-    }
+        let mut host = settlement::Host::open(store, clock, admission, observations)?;
+        ready(host.store().cursor())?;
+        host.run(stopped)?;
+        let (store, traffic) = host.finish()?;
+        let state = store.camp().digest();
+        (store.cursor(), store.tip(), state, json!(traffic))
+    };
+    let end = json!({"event":"stopped","game":game,"cursor":cursor,"tip":tip,"state":state,
+        "traffic":traffic});
+    stopped_report(end, active)
 }
 
 fn stopped_report(mut end: Value, active: link::Active) -> io::Result<()> {
@@ -241,14 +234,14 @@ fn stopped_report(mut end: Value, active: link::Active) -> io::Result<()> {
     report(end)
 }
 
-fn player(id: &Identity, port: u16, options: &[String], buffered: bool) -> io::Result<Child> {
+fn player(id: &Identity, port: u16, options: &[String], ahead: bool) -> io::Result<Child> {
     let exe = std::env::current_exe()?;
     if id.game() == Game::Emberford {
         return Command::new(sibling(&exe, "taktvale-emberford"))
             .arg("join")
             .arg(port.to_string())
             .arg((id.seat()? - 1).to_string())
-            .args(buffered.then_some("--buffered"))
+            .args(ahead.then_some("--ahead"))
             .args(options)
             .stdin(Stdio::null())
             .spawn();
@@ -356,7 +349,8 @@ pub fn run(args: &[String]) -> io::Result<()> {
     match args {
         [op] if op == "info" => report(json!({"event":"capabilities",
             "source":env!("ACTION_SOURCE"),"games":["emberford","alder","race"],
-            "routes":["direct","relay"],"wire":1,"room_versions":[1,2],"observations":"TVR1"})),
+            "sessions":{"emberford":hex(&Game::Emberford.session()),"alder":hex(&Game::Alder.session())},
+            "routes":["direct","relay"],"protocol":session::PROTOCOL,"room_versions":[1,2]})),
         [op] if op == "--help" || op == "-h" => {
             println!("{USAGE}");
             Ok(())

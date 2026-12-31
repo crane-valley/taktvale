@@ -12,8 +12,7 @@ use std::{
 
 pub(super) const HANDSHAKE: Duration = Duration::from_secs(6);
 pub(super) const LAUNCH: Duration = Duration::from_secs(20);
-// An early player may be silent for the entire lobby and replay budget.
-const IDLE: Duration = taktvale_expedition::frontier::crew::FIRST_REPLY.saturating_add(STALLED);
+const IDLE: Duration = Duration::from_secs(40);
 const STALLED: Duration = Duration::from_secs(12);
 const READY: u8 = 1;
 const BUF: usize = 16 * 1024;

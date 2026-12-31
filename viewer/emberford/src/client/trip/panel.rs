@@ -76,6 +76,7 @@ fn title(g: &Trip, words: Words, ui: &mut Hud) {
     let tick = g.at().to_string();
     let status = match g.pilot {
         _ if g.done() => M::Finished,
+        _ if g.link.as_ref().is_some_and(|l| l.finished.is_some()) => M::Finished,
         _ if g.desk.paused => M::Paused,
         Pilot::Local => M::Play,
         Pilot::Demo => M::Demo,
@@ -302,6 +303,9 @@ fn message<'a>(g: &Trip, words: Words<'a>) -> Option<M<'a>> {
     }
     if link.is_some_and(|l| !l.joined) {
         return Some(M::Joining);
+    }
+    if link.is_some_and(|l| l.finished.is_some()) && !g.done() {
+        return Some(M::Closed);
     }
     if g.done() {
         return Some(match g.game().state().stage {

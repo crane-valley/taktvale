@@ -8,22 +8,19 @@ use std::{
     thread,
     time::Duration,
 };
-use taktvale_expedition::frontier::{
-    self,
-    crew::{Guest, Host, Log},
+use taktvale_expedition::{
+    frontier,
+    host::{self as expedition, Timeline, Voyage},
 };
 use taktvale_host::replication::{MAX_BYTES, MIN_BYTES, Subscriber, Subscription, Update};
-use taktvale_settlement::observe::Snapshot;
-use taktvale_settlement::{
-    self,
-    store::{
-        Store,
-        session::{Client, Clock, Outcome, Role, Server, endpoint},
-    },
+use taktvale_settlement::host::{
+    self as settlement, Clock, Guest, Host, Outcome, Role, Snapshot, Store, Village, found,
 };
 
+const NEVER: fn() -> bool = || false;
+
 fn during_lobby<T: Send>(
-    host: &mut Host,
+    host: &mut expedition::Host,
     f: impl FnOnce() -> io::Result<T> + Send,
 ) -> io::Result<T> {
     thread::scope(|scope| {
@@ -40,16 +37,16 @@ fn during_lobby<T: Send>(
 fn expedition_observers_do_not_occupy_seats_or_change_the_recording() -> io::Result<()> {
     let mut mission = frontier::Mission::read(frontier::SAMPLE.as_bytes()).unwrap();
     mission.ticks = 16;
-    let mut host = Host::bind(Log::new(mission.clone())?, 0, 2, true)?;
+    let mut host = expedition::Host::listen(Timeline::begin(mission, None)?, 0, 2, true)?;
     let port = host.port()?;
-    assert!(host.enable_observations(0, Duration::from_secs(3)).is_err());
-    let feed = host.enable_observations(0, Duration::from_secs(2))?;
+    assert!(host.observe(0, Duration::from_secs(3)).is_err());
+    let feed = host.observe(0, Duration::from_secs(2))?;
     assert_ne!(feed, port);
-    assert!(host.enable_observations(0, Duration::ZERO).is_err());
+    assert!(host.observe(0, Duration::ZERO).is_err());
 
     let mut slow = TcpStream::connect(("127.0.0.1", feed))?;
     slow.write_all(b"TV")?;
-    let sub = Subscription::new(&taktvale_expedition::observe::SCOPE, 1, MAX_BYTES)?;
+    let sub = Subscription::new(&expedition::SCOPE, 1, MAX_BYTES)?;
     let (mut camera, first) = during_lobby(&mut host, || Subscriber::connect(feed, sub))?;
     assert!(matches!(
         first.update,
@@ -73,18 +70,19 @@ fn expedition_observers_do_not_occupy_seats_or_change_the_recording() -> io::Res
     assert_eq!(host.connected(), 0);
 
     let guest = thread::spawn(move || -> io::Result<_> {
-        let mut client = Guest::connect(Log::new(mission)?, port, 1)?;
-        while !client.log().done() {
-            client.advance(None)?;
+        let mut guest = expedition::Guest::join(port, 1, false, &mut None, NEVER)?;
+        while !guest.ended() {
+            guest.next(|| None, NEVER)?;
         }
-        Ok(client.log().save())
+        guest.log().recording()
     });
-    host.wait(Duration::from_secs(8))?;
+    assert!(host.gather(NEVER)?);
     for _ in 0..4 {
-        host.advance(Some(frontier::Input {
+        let input = frontier::Input {
             x: 1,
             ..Default::default()
-        }))?;
+        };
+        host.turn(Some(input), NEVER)?;
     }
     let update = during_lobby(&mut host, || camera.poll())?;
     assert!(matches!(
@@ -98,14 +96,15 @@ fn expedition_observers_do_not_occupy_seats_or_change_the_recording() -> io::Res
         Ok(camera.view().clone())
     });
     while !host.log().done() {
-        assert_eq!(host.advance(None)?.players, 3);
+        assert_eq!(host.turn(None, NEVER)?.unwrap().players, 3);
     }
+    let (log, traffic) = host.finish()?;
     let seen = closing.join().unwrap()?;
-    let expected = sub.project(host.log().game())?;
+    let expected = sub.project(log.game())?;
     assert_eq!(seen.phase, expected.phase);
     assert_eq!(seen.actors, expected.actors);
-    assert_eq!(guest.join().unwrap()?, host.log().save());
-    let traffic = host.traffic();
+    assert_eq!(guest.join().unwrap()?, log.recording()?);
+    let traffic = traffic.session;
     assert_eq!(
         (
             traffic.receipts,
@@ -136,17 +135,18 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         "../settlement/tests/published/hearthstead.json"
     ))
     .unwrap();
-    let store = Store::create(&path, plan.map.clone())?;
-    let mut server = Server::bind(store, endpoint("127.0.0.1:0")?, Clock::Guided)?;
-    let port = server.enable_observations(0, Duration::from_secs(2))?;
-    let addr = server.local_addr()?;
-    let sub = Subscription::new(&taktvale_settlement::observe::SCOPE, 1, MAX_BYTES)?;
-    let other = Subscription::new(&taktvale_settlement::observe::SCOPE, 4, 128)?;
+    let store = found(&plan.map)?.create(&path)?;
+    let mut server = Host::listen(store, 0, Clock::Guided)?;
+    let port = server.observe(0, Duration::from_secs(2))?;
+    let players = server.port()?;
+    let sub = Subscription::new(&settlement::SCOPE, 1, MAX_BYTES)?;
+    let other = Subscription::new(&settlement::SCOPE, 4, 128)?;
     let (shutdown, stop) = mpsc::channel::<()>();
     let tip = thread::scope(|scope| -> io::Result<_> {
         let host = scope.spawn(move || {
             let mut server = server;
-            server.run(|| !matches!(stop.try_recv(), Err(mpsc::TryRecvError::Empty)))
+            server.run(|| !matches!(stop.try_recv(), Err(mpsc::TryRecvError::Empty)))?;
+            server.finish()
         });
         let _closed_on_unwind = shutdown;
         let (mut one, _) = Subscriber::connect(port, sub)?;
@@ -154,18 +154,18 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         assert!(initial.payload_bytes <= 128);
         assert_ne!(one.view(), four.view());
         assert!(
-            Subscriber::connect(
-                port,
-                Subscription::new(&taktvale_expedition::observe::SCOPE, 1, MAX_BYTES)?
-            )
-            .is_err()
+            Subscriber::connect(port, Subscription::new(&expedition::SCOPE, 1, MAX_BYTES)?)
+                .is_err()
         );
-        let mut builder = Client::join(addr, Role::Builder(1))?;
-        let before = builder.replica().tip();
+        let mut builder = Guest::join(players, Role::Builder(1), &mut None, NEVER)?;
+        let before = builder.store().tip();
         assert!(one.poll()?.update.is_none());
-        assert_eq!(builder.sync()?.outcome, Outcome::Synced);
-        assert_eq!(builder.replica().tip(), before);
-        assert_eq!(builder.submit(plan.inputs[0])?.outcome, Outcome::Applied);
+        assert_eq!(builder.request(None)?.outcome, Outcome::Synced);
+        assert_eq!(builder.store().tip(), before);
+        assert_eq!(
+            builder.request(Some(plan.inputs[0]))?.outcome,
+            Outcome::Applied
+        );
         assert!(matches!(
             one.poll()?.update,
             Some(Update::Applied { baseline: 1, .. })
@@ -173,7 +173,7 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         assert_eq!(
             *one.view(),
             sub.project(&Snapshot {
-                camp: builder.replica().camp(),
+                camp: builder.store().camp(),
                 cursor: 1
             })?
         );
@@ -186,7 +186,7 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         assert_eq!(
             *four.view(),
             other.project(&Snapshot {
-                camp: builder.replica().camp(),
+                camp: builder.store().camp(),
                 cursor: 1
             })?
         );
@@ -200,10 +200,14 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
                 ..
             })
         ));
-        assert_eq!(builder.replica().cursor(), 1);
-        assert_eq!(builder.submit(plan.inputs[1])?.outcome, Outcome::Applied);
+        assert_eq!(builder.store().cursor(), 1);
+        assert_eq!(
+            builder.request(Some(plan.inputs[1]))?.outcome,
+            Outcome::Applied
+        );
         assert!(next.poll()?.update.is_none());
-        let tip = builder.replica().tip();
+        let tip = builder.store().tip();
+        drop(builder);
         drop(four);
         next.request_full();
         drop(_closed_on_unwind);
@@ -219,7 +223,7 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
     let recovered = Store::open(&path)?;
     assert_eq!(recovered.cursor(), 2);
     assert_eq!(recovered.tip(), tip);
-    let mut reference = Store::create(&owner.0.join("reference"), plan.map.clone())?;
+    let mut reference = found(&plan.map)?;
     reference.run_plan(&plan, 2)?;
     assert_eq!(reference.tip(), tip);
     Ok(())

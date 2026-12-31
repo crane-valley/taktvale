@@ -81,22 +81,14 @@ data for bounded reads. Network peers exchange the agreed projection for
 their protocol version. A record can support just one of these projections.
 Keep transport, replication policy and authorization outside the codecs.
 
-Start with [two fixed input bodies](wire-schema.md). Generate Rust types,
-widths, operation tags and checked readers and writers from a common schema at
-build time. The game adapters retain the meaning of a control, the authority
-to submit it and checks on related fields. Preserve historical bytes and pin
-the mapping with examples independent of the generator. Keep schema language,
-record version, negotiated protocol and build identity separate.
+Write the few bytes of an input next to its type and pin them in a test. Change
+the [protocol number](world-journal.md#who-may-join) with them. Peers with another
+number or other rules never meet, so no reader has to know an old layout.
+Generate a layout from a description only once several languages or versions
+have to read it.
 
-Check [schema changes](wire-schema.md#check-a-schema-change) against the
-published layouts and the target branch. Preserve each version in full
-and reserve retired numbers and names within their scope. Test both
-directions of a conversion with explicit presence, edits and replay.
-Refuse a conversion that would silently drop a value. Keep the original
-record available for recovery.
-
-Use [borrowed, checked byte slices](wire-schema.md#checked-binary-io) for
-the fixed fields and session envelopes. Validate counts against a protocol
+Use [borrowed, checked byte slices](world-journal.md#checked-fields) for
+frames, events and files. Validate counts against a protocol
 limit and the available bytes before reserving memory. Resolve indices
 against the supplied table. Return a complete fixed record or the occupied
 prefix of a bounded buffer. Send it only after successful encoding. Keep

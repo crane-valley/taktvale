@@ -3,32 +3,31 @@ use crate::client::look::Look;
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::json;
 use std::{
-    io::ErrorKind,
     path::Path,
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Instant,
 };
-use taktvale_expedition::frontier::{
-    Button, Input,
-    crew::{Guest, Host, Log, Placement, Recording, Traffic, Turn, stamp},
-    world::MAX_WORLD_SAVE,
+use taktvale_expedition::{
+    frontier::{Button, Input, world::MAX_WORLD_SAVE},
+    host::{Guest, Host, Log, Placement, Recording, Timeline, Traffic, Turn, Voyage},
 };
 use taktvale_host::socket::LOBBY_BUDGET;
 
 const TURNS_PER_UPDATE: usize = 2048;
 
-#[derive(Clone, Copy)]
-pub enum Role {
-    Host { port: u16, seats: u8 },
-    Join { port: u16, slot: u8, buffered: bool },
+const CHECK: u32 = 60;
+
+pub enum Party {
+    Host(Host),
+    Guest(Guest),
 }
 
 pub enum Message {
-    Sync(u32, [u8; 32]),
+    Sync(u32, String),
     Turn(u32, Turn),
     End(Traffic),
     Error(String),
@@ -69,6 +68,15 @@ pub struct Link {
     pub failure: Option<String>,
 }
 
+impl Party {
+    pub fn log(&self) -> &Log {
+        match self {
+            Self::Host(host) => host.log(),
+            Self::Guest(guest) => guest.log(),
+        }
+    }
+}
+
 impl Drop for Link {
     fn drop(&mut self) {
         self.close()
@@ -76,18 +84,18 @@ impl Drop for Link {
 }
 
 impl Link {
-    pub fn open(role: Role, log: Log, guided: bool) -> Self {
+    pub fn open(party: Party, guided: bool) -> Self {
         let input = Arc::new(Mutex::new(Drive {
             guided,
             ..Drive::default()
         }));
         let (tx, messages) = mpsc::channel();
         let drive = Arc::clone(&input);
-        let (stored, placement) = (log.stored(), log.placement());
+        let hosting = matches!(party, Party::Host(_));
+        let placement = party.log().world().placement();
         let worker = thread::spawn(move || {
-            let last = match run(role, log, &drive, &tx) {
-                Ok(Some(traffic)) => Message::End(traffic),
-                Ok(None) => return,
+            let last = match run(party, &drive, &tx) {
+                Ok(traffic) => Message::End(traffic),
                 Err(e) => Message::Error(e.to_string()),
             };
             let _ = tx.send(last);
@@ -95,9 +103,9 @@ impl Link {
         Self {
             input,
             messages,
-            writer: stored.then_some(worker),
+            writer: hosting.then_some(worker),
             placement,
-            hosting: matches!(role, Role::Host { .. }),
+            hosting,
             players: 0,
             joined: false,
             finished: None,
@@ -133,88 +141,62 @@ impl Link {
     }
 }
 
-fn announce(log: &Log, tx: &Sender<Message>) -> Result<()> {
-    for tick in 0..log.boundary() {
-        tx.send(Message::Turn(tick, log.turn(tick)?))?
-    }
-    Ok(tx.send(Message::Sync(log.boundary(), log.stamp()))?)
+fn sync(log: &Log, tx: &Sender<Message>) -> Result<()> {
+    Ok(tx.send(Message::Sync(log.boundary(), log.game().digest()))?)
 }
 
-fn forward(log: &Log, turn: Turn, tx: &Sender<Message>) -> Result<()> {
-    tx.send(Message::Turn(log.boundary() - 1, turn))?;
-    if log.checkpoint() {
-        tx.send(Message::Sync(log.boundary(), log.stamp()))?
+fn announce(log: &Log, tx: &Sender<Message>) -> Result<()> {
+    for (tick, commands) in (0..).zip(log.history()) {
+        let turn = Turn {
+            commands,
+            players: 0,
+        };
+        tx.send(Message::Turn(tick, turn))?
+    }
+    sync(log, tx)
+}
+
+fn forward(log: &Log, turns: &[Turn], tx: &Sender<Message>) -> Result<()> {
+    let first = log.boundary() - turns.len() as u32;
+    for (tick, turn) in (first..).zip(turns) {
+        tx.send(Message::Turn(tick, *turn))?
+    }
+    if first / CHECK != log.boundary() / CHECK || log.done() {
+        sync(log, tx)?
     }
     Ok(())
 }
 
-fn command(input: &Mutex<Drive>) -> Option<Option<Input>> {
-    let mut drive = input.lock().unwrap();
-    (!drive.stop).then(|| drive.take())
-}
-
-fn run(
-    role: Role,
-    log: Log,
-    input: &Mutex<Drive>,
-    tx: &Sender<Message>,
-) -> Result<Option<Traffic>> {
-    match role {
-        Role::Host { port, seats } => host(Host::bind(log, port, seats, true)?, seats, input, tx),
-        Role::Join {
-            port,
-            slot,
-            buffered,
-        } => {
-            let mut guest = if buffered {
-                Guest::connect_buffered(log, port, slot)?
-            } else {
-                Guest::connect(log, port, slot)?
-            };
-            announce(guest.log(), tx)?;
-            while !guest.log().done() {
-                let Some(held) = command(input) else {
-                    return Ok(None);
+fn run(party: Party, input: &Mutex<Drive>, tx: &Sender<Message>) -> Result<Traffic> {
+    let stopped = || input.lock().unwrap().stop;
+    let order = || input.lock().unwrap().take();
+    match party {
+        Party::Host(mut host) => {
+            let lobby = Instant::now();
+            let late = || lobby.elapsed() >= LOBBY_BUDGET;
+            if host.gather(|| stopped() || late())? {
+                announce(host.log(), tx)?;
+                let show = |log: &Log, turn| {
+                    forward(log, &[turn], tx).map_err(|_| std::io::ErrorKind::BrokenPipe.into())
                 };
-                let turn = guest.advance(held)?;
-                forward(guest.log(), turn, tx)?
+                host.run(None, stopped, order, show)?
+            } else {
+                ensure!(stopped(), "The other players did not join in time")
             }
-            Ok(Some(guest.traffic()))
+            Ok(host.finish()?.1)
+        }
+        Party::Guest(mut guest) => {
+            announce(guest.log(), tx)?;
+            while !guest.ended() && !stopped() {
+                let turns = guest.next(order, stopped)?;
+                forward(guest.log(), &turns, tx)?
+            }
+            Ok(Traffic {
+                session: guest.traffic(),
+                ..Traffic::default()
+            })
         }
     }
-}
-
-fn host(
-    mut host: Host,
-    seats: u8,
-    input: &Mutex<Drive>,
-    tx: &Sender<Message>,
-) -> Result<Option<Traffic>> {
-    eprintln!("Open on 127.0.0.1:{} for {seats} players", host.port()?);
-    let lobby = Instant::now();
-    while !host.ready() {
-        if input.lock().unwrap().stop {
-            return Ok(None);
-        }
-        match host.wait(Duration::from_millis(100)) {
-            Ok(()) => break,
-            Err(e) if e.kind() == ErrorKind::TimedOut && lobby.elapsed() < LOBBY_BUDGET => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    announce(host.log(), tx)?;
-    let (first, start) = (host.log().boundary(), Instant::now());
-    while !host.log().done() {
-        let ticks = u64::from(host.log().boundary() - first);
-        let due = Duration::from_nanos(ticks * 1_000_000_000 / 60);
-        thread::sleep(due.saturating_sub(start.elapsed()));
-        let Some(held) = command(input) else {
-            return Ok(None);
-        };
-        let turn = host.advance(held)?;
-        forward(host.log(), turn, tx)?
-    }
-    Ok(Some(host.traffic()))
 }
 
 impl Trip {
@@ -233,7 +215,7 @@ impl Trip {
         Ok(())
     }
 
-    fn hang_up(&mut self) -> Result<()> {
+    pub fn hang_up(&mut self) -> Result<()> {
         if let Some(link) = &mut self.link {
             link.close()
         }
@@ -252,17 +234,14 @@ impl Trip {
                     self.advance(turn.commands)?
                 }
                 Ok(Message::Sync(tick, expected)) => {
-                    let placed = link.placement;
                     link.joined = true;
-                    let own = placed.map_or_else(|| stamp(self.game()), |p| p.stamp(self.game()));
                     ensure!(
-                        tick == self.at() && own == expected,
+                        tick == self.at() && self.game().digest() == expected,
                         "This expedition differs from the party's"
                     )
                 }
                 Ok(Message::End(traffic)) => {
                     link.finished = Some(traffic);
-                    ensure!(self.game().finished(), "The party left early");
                     break;
                 }
                 Ok(Message::Error(e)) => {
@@ -277,11 +256,13 @@ impl Trip {
     }
 }
 
-fn log(source: &[String], hosting: bool) -> Result<Log> {
+fn load(source: &[String]) -> Result<Log> {
     Ok(match source {
-        [] => Log::new(mission(&[])?)?,
-        [flag, dir] if flag == "--world" && hosting => Log::open(Path::new(dir))?,
-        [flag, file] if flag == "--mission" => Log::new(mission(std::slice::from_ref(file))?)?,
+        [] => Timeline::begin(mission(&[])?, None)?,
+        [flag, dir] if flag == "--world" => Log::open(Path::new(dir))?,
+        [flag, file] if flag == "--mission" => {
+            Timeline::begin(mission(std::slice::from_ref(file))?, None)?
+        }
         [flag, file] if flag == "--resume" => {
             Recording::read(&bounded(Path::new(file), MAX_WORLD_SAVE)?)?.restore()?
         }
@@ -296,23 +277,9 @@ pub fn launch(op: &str, args: &[String], look: Look) -> Result<()> {
     let (port, number) = (port.parse::<u16>()?, number.parse::<u8>()?);
     ensure!(port > 0, "Choose a port above 0");
     let hosting = op == "host";
-    let (buffered, rest) = match rest {
-        [flag, rest @ ..] if flag == "--buffered" && !hosting => (true, rest),
+    let (ahead, rest) = match rest {
+        [flag, rest @ ..] if flag == "--ahead" && !hosting => (true, rest),
         _ => (false, rest),
-    };
-    let (role, slot) = if hosting {
-        ensure!((2..=4).contains(&number), "Invite 2 to 4 players");
-        let seats = number;
-        (Role::Host { port, seats }, 0)
-    } else {
-        ensure!(number < 4, "Choose a slot from 0 to 3");
-        let slot = number;
-        let role = Role::Join {
-            port,
-            slot,
-            buffered,
-        };
-        (role, usize::from(slot))
     };
     let (guided, rest) = match rest {
         [flag, rest @ ..] if flag == "--guide" => (true, rest),
@@ -322,12 +289,21 @@ pub fn launch(op: &str, args: &[String], look: Look) -> Result<()> {
         [flag, file, rest @ ..] if flag == "--record" => (Some(Path::new(file)), rest),
         _ => (None, rest),
     };
-    let log = log(rest, hosting)?;
-    ensure!(!log.done(), "This expedition is over");
     out.map_or(Ok(()), vacant)?;
-    let mut trip = Trip::new(log.game().mission(), slot, look)?;
+    let (party, slot) = if hosting {
+        let log = load(rest)?;
+        ensure!(!log.done(), "This expedition is over");
+        let host = Host::listen(log, port, number, true)?;
+        eprintln!("Open on 127.0.0.1:{} for {number} players", host.port()?);
+        (Party::Host(host), 0)
+    } else {
+        ensure!(rest.is_empty(), "{USAGE}");
+        let guest = Guest::join(port, number, ahead, &mut None, || false)?;
+        (Party::Guest(guest), number)
+    };
+    let mut trip = Trip::new(party.log().game().mission(), slot.into(), look)?;
     trip.pilot = if guided { Pilot::Guide } else { Pilot::Local };
-    trip.link = Some(Link::open(role, log, guided));
+    trip.link = Some(Link::open(party, guided));
     let mut trip = open(trip, false, out)?;
     trip.hang_up()?;
     let Some(link) = &mut trip.link else {

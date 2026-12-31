@@ -26,7 +26,10 @@ use anyhow::{Context, Result, bail, ensure};
 use play::Game;
 const FAIR: &str = include_str!("../../scenes/alder-fair.json");
 use std::{fs::File, io::Write, path::Path, slice, time::Duration};
-use taktvale_settlement::{store::Store, *};
+use taktvale_settlement::{
+    host::{Race, Role, Store, Village as _, found},
+    *,
+};
 
 #[derive(Clone, Copy, Default)]
 struct Pose {
@@ -173,13 +176,11 @@ impl Village {
     fn racing(&self) -> bool {
         self.race().is_some()
     }
-    fn race(&self) -> Option<store::session::Race> {
+    fn race(&self) -> Option<Race> {
         self.link.as_ref().and_then(|link| link.race)
     }
     fn watching(&self) -> bool {
-        self.link
-            .as_ref()
-            .is_some_and(|s| s.role == store::session::Role::Observer)
+        self.link.as_ref().is_some_and(|s| s.role == Role::Observer)
     }
     fn install(&mut self, camp: Camp, cursor: u64) {
         if camp
@@ -671,7 +672,7 @@ pub fn run(look: Look, args: &[String]) -> Result<()> {
         }
         [op, path, rest @ ..] if op == "new" => {
             let p = starting(rest)?;
-            let mut store = Store::create(Path::new(path), p.map.clone())?;
+            let mut store = found(&p.map)?.create(Path::new(path))?;
             store.run_plan(&p, p.inputs.len())?;
             durable(store, look)
         }

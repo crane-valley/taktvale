@@ -166,7 +166,7 @@ for zero lost players and two receipts on an expedition.
 
 | Room | Host option | Last client argument | Script |
 | --- | --- | --- | --- |
-| `emberford` | `--until 480` | 480 turns | Two buffered guests follow the guide. Both save records must agree and verify by replay. |
+| `emberford` | `--until 480` | 480 turns | Two guests that send ahead follow the guide. Both save records must agree and verify by replay. |
 | `alder` | Omit `--until` | 160 replies per reader | Alternate 32 walks, nominally 110 ms apart, turning on the last pair. Reapply every delivered action and clock advance. |
 | `race` | Omit `--until` | 90 replies per reader | Gather and craft with ten orders, nominally 150 ms apart. Builder two must win with an axe and two boards. |
 

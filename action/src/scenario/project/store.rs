@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Access, artifact};
 use std::path::Path;
-use taktvale_expedition::frontier::crew::Recording;
+use taktvale_expedition::frontier::Recording;
 use taktvale_host::project::{Failure, Report, Request, Target};
 use taktvale_settlement::Plan;
 
@@ -82,9 +82,9 @@ impl<'a> Operation<'a> {
         let (code, mut value) = match report {
             Ok(report) => {
                 let code = match &report {
-                    Report::Ready { .. } | Report::Selected(_) | Report::Applied { .. } => 0,
+                    Report::Ready { .. } | Report::Selected { .. } | Report::Applied { .. } => 0,
                     Report::Refused { .. } => 4,
-                    Report::Partial(_) | Report::Uncertain { .. } => 5,
+                    Report::Partial { .. } | Report::Uncertain { .. } => 5,
                 };
                 (code, json!(report))
             }

@@ -218,13 +218,12 @@ staging edges only.
 ## Identities of a build
 
 `audit` returns these under `identities`. No result can authorize a peer:
-**every report has `can_authorize: false`.** The
-[room identity](../action/src/online/identity.rs) check stays in force.
-Deploy verified matching builds.
+**every report has `can_authorize: false`.** Only the
+[room identity](online-play.md#authority-and-transport) admits one.
 
 | Identity | Scope |
 | --- | --- |
-| `source` | The `ACTION_SOURCE` of the action tools. SHA-256 over the [sources](../action/sources.rs) in byte order of their path. Each one adds the little-endian u64 length and bytes of its path, then those of its content. The capture compares the digest with the watches, the Cargo environment and the value in the executable. |
+| `source` | The `ACTION_SOURCE` of the action tools. SHA-256 over the [sources](../action/host/src/sources.rs) in byte order of their path. Each one adds the little-endian u64 length and bytes of its path, then those of its content. The capture compares the digest with the watches, the Cargo environment and the value in the executable. |
 | `build`, `binary` | Domain-separated build record and the actual executable hash. A fresh build can differ in generated directory names or other build metadata. |
 | `presentation`, `package` | Client-side inputs, cooked client data and shader receipts, and a separate inventory of installed files. Compare the packaged views when assessing camera changes. |
 
@@ -232,12 +231,12 @@ The source digest covers the manifests, the lock, the build scripts, `src` and
 `content` of every package in the action workspace and of compound physics.
 Tests stay out. A [test](../action/tests/build_source.rs) compares the list
 with the files that the compiler read for `taktvale-online`. The digest
-includes tooling, so even a harmless edit separates two rooms.
+includes tooling and names a build in reports. It decides nothing about a room.
 
-Each game generates [its wire codecs](wire-schema.md) in its own
-`$OUT_DIR/frames.rs`. The capture names them `action/expedition/frames.rs` and
-`action/settlement/frames.rs`. The audit checks the build script, definition,
-generator and emitted file. The two checks have no host and no codecs.
+The build script of each game writes the digest of its
+[rules](world-journal.md#who-may-join) to `$OUT_DIR/rules.sha256`. The capture
+names them `action/expedition/rules.sha256` and `action/settlement/rules.sha256`.
+The audit requires both and the sources that they come from.
 
 ## Review observations
 
