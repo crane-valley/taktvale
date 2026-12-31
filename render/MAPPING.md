@@ -969,9 +969,10 @@ backends or two PCs are compared with that setting written down.
 
 - D3D12: the drivers of other vendors, tile memory and render pass tiers above 0.
   This device reports tier 0.
-- D3D12: a Windows without enhanced barriers or without valid render passes, and
-  a GPU with heaps of tier 1. The test only leaves them out on a device that has
-  them.
+- D3D12: a GPU driver without enhanced barriers or without valid render passes,
+  and one with heaps of tier 1. CI plays the cases on the software adapter of
+  Windows Server 2022, which has neither of the first two. For the heaps the
+  test only leaves tier 2 out on a device that has it.
 - D3D12: enhanced barriers without valid render passes. No Runtime of the test
   is this pair.
 - Metal: that a depth attachment without writes can be sampled in its pass.
