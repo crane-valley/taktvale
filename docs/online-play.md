@@ -13,13 +13,11 @@ their respective archives.
 
 The room uses the shipping sample mission or map. Edited projects can
 still use the [local expedition](emberford-party.md) and [settlement](alder-player.md)
-tools. Cross-machine invitations for arbitrary edited data would also need
-an agreed content identity and a bounded distribution path.
+tools.
 
-The [generated input layouts](wire-schema.md) cover expedition submissions
-and village operations. Their wire bytes are unchanged. Room identity also
-includes the action source digest. Rebuild and distribute matching clients
-and servers together when that digest changes.
+Everyone in a room needs the same [rules and protocol](world-journal.md#who-may-join).
+Distribute a new client and server together when one of them changes. A change to
+a tool, to the host or to the other game keeps old invitations and builds valid.
 
 For a read-only view of an invited seat, use
 [online observations](online-observations.md). Add `--observers` at
@@ -57,7 +55,7 @@ of publicly distributed files and recordings.
 Check the archive digest, extract into a fresh location and run
 `taktvale-online info` from each installation. Use `./taktvale-online` in
 a Unix shell or `.\taktvale-online.exe` in PowerShell. Confirm the same
-source identifier. On Windows, `Start.cmd` opens a menu. To control the
+`sessions` entry for the game. On Windows, `Start.cmd` opens a menu. To control the
 same processes from a shell, run one command per process. Substitute the
 actual listening IP, reachable endpoint and private paths. Distribute each
 identity separately before use.
@@ -97,12 +95,12 @@ router configuration.
 
 * **Expedition.** Wait for every invited seat at the initial departure.
   The guide fills uninvited seats and takes over a lost seat during play.
-  A replacement joins from the immutable departure, replays the missing
-  turns and verifies the host's state before acting. When no one remains
+  A replacement gets the departure and every turn from the host, replays
+  them and proves its state before it acts. When no one remains
   the host waits for the party. Supply a fresh output file for each join.
 * **Shared village.** The host keeps the settlement and sends committed
-  updates. A reconnect gets a new view. Check the state before retrying a
-  request whose reply was lost.
+  updates. A reconnect gets the whole village again. Repeat an order only with
+  its old ID, the host then answers `duplicate`.
 * **Race.** Both builders must be connected to act or run the clock.
   Host order breaks ties. Walking, gathering timber or stone and crafting
   boards or an axe are the only orders. A per-player limit of six timber
@@ -122,13 +120,13 @@ router configuration.
   run two authorities on copies of a save. The relay never holds a save.
   `drained` reports whether active tunnels finished within the stop
   budget with the relay still available. `transport_errors` counts
-  forwarding errors over the full session. Check the expedition receipts
-  and terminal state to establish delivery.
+  forwarding errors over the full session. `traffic.receipts` counts the
+  players who confirmed the end.
 
 ## Authority and transport
 
-The [online module](../action/src/online.rs) is optional. It uses
-the same gameplay and storage implementations as the local host. The game and relay authenticate
+The [online module](../action/src/online.rs) is optional. It uses the same
+[journal and session](world-journal.md) as the local host. The game and relay authenticate
 both ends using [rustls](https://docs.rs/rustls/latest/rustls/server/struct.WebPkiClientVerifier.html)
 and [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446). The organizer creates
 one issuer for the room and a distinct identity for each role with
@@ -142,9 +140,10 @@ connections. Existing connections have no live revocation channel. Stop the
 room and issue a new set to change membership.
 
 Every new connection checks its protocol, verified leaf certificate against
-the original roster, assigned role and a digest of the exact action source
-and room. This identifies compatible stock builds. It cannot attest to
-the code running on another machine. The trusted host validates and orders
+the original roster, assigned role and a digest of the roster and the
+[identity of the session](world-journal.md#who-may-join). The player, a
+program of its own, sends the same identity in its greeting to the host. This
+identifies compatible builds. It cannot attest to the code running on another machine. The trusted host validates and orders
 the assigned player's requests. A relay can observe endpoints, sizes and
 timing or disrupt service. It receives only the relay key. The host and
 each participant authenticate again inside the relay connections. The
@@ -160,7 +159,7 @@ can outlive its control session. Once the session expires, reclaiming
 that seat interrupts the old stream. This mechanism does
 not provide replicated storage or distributed host election.
 
-The original player protocols stay on loopback. The host passes the
+The session itself stays on loopback. The host passes the
 authenticated seat and exact socket together to the game. The game checks
 the seat again before admitting a local greeting. On the player side
 one short-lived listener waits for the local client. Use a trusted
@@ -179,21 +178,17 @@ distribution, updates and endpoint abuse protection remain operator tasks.
 
 ## Play and replay
 
-Settlement replies reserve clock 2 for a race. Two low bits of the next
-header byte carry the active builders. Other clocks leave that byte zero.
-Old settlement clients reject an unknown clock. Save bytes use the same
-settlement representation. Reopening checks the race assumptions before
-accepting inputs.
+A race uses the inputs and the world file of a village. Reopening checks the
+assumptions of a race before it accepts inputs. The players in the room come
+with every commit.
 
-The direct expedition path follows the existing per-turn exchange. Over
-a relay the player requests `TVQ1` only on an authenticated seat. It sends
-manual inputs five turns ahead. The first five manual turns are neutral.
-The guide asks the host to resolve the scripted input at its due turn
-and checks the same input after replaying all preceding turns. The client
-checks its own committed command and the periodic state digest. A stop
-drains the uncommitted tail and requests a receipt at the last durable
-boundary. Scheduled inputs never enter a save until committed. Neither
-the live village nor a race uses expedition prediction.
+Over a relay the player sends its inputs up to five turns ahead, so that a turn
+does not wait for a round trip. The host plays them in this order, one a turn.
+A traveler on the guide sends no control. The host takes the scripted one when
+the turn is due. The client compares its own control in each committed turn with
+what it sent and proves its state once a second and at the end. A stop throws the
+inputs away that no turn has used. They never enter a save. Neither the live
+village nor a race sends ahead.
 
 Direct connections avoid an intermediate hop and extra encryption. A
 self-hosted relay adds forwarding, a second TLS layer and operator work
@@ -231,15 +226,12 @@ axe. With no energy, each harvest adds just one log. An earlier version
 rejected the odd count on reopen. Test each order through the last board
 and the resulting win.
 
-Two separate tests cover interrupted acknowledgements and lost relay
-ownership. Stop a race commit after the receiver has recorded its first
-delivery but before the acknowledgement is saved. Reopen the store and
-submit the same order. It must return a duplicate with one log in the
-pack. In the second test, keep the relay ends of the seat connections
-open, kill the host and close only the control connection. Restart the
-host on the saved world and reclaim the same seat. The original player
-must disconnect. An earlier relay rejected the replacement host while
-the stale TCP pair was open on both Windows and Linux.
+A separate test covers lost relay ownership. Keep the relay ends of the seat
+connections open, kill the host and close only the control connection. Restart
+the host on the saved world and reclaim the same seat. The original player must
+disconnect. An earlier relay rejected the replacement host while the stale TCP
+pair was open on both Windows and Linux. An order and its acknowledgement are one
+commit, so no crash can come between them.
 
 ### Added delay
 
@@ -285,7 +277,7 @@ identities. The hardware test needs a Windows D3D12 adapter.
 
 ```sh
 cargo test --locked --manifest-path action/Cargo.toml --features online-play --test online_play
-cargo test --locked --manifest-path action/settlement/Cargo.toml --features host --lib store::session::tests
+cargo test --locked --manifest-path action/settlement/Cargo.toml --all-features --lib host::
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml --bin taktvale-alder two_keyboards
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml --bin taktvale-alder race_readback -- --ignored
 ```

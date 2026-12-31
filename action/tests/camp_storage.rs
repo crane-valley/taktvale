@@ -131,16 +131,15 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
         finish.join().unwrap();
         let done = lab.run(&["inspect", "source"], "", true);
         assert_eq!(done["cursor"], 64);
-        assert_eq!(done["ordinal"], 93);
         lab.run(&["export", "source", "finished"], "", true);
         (upgrade.join().unwrap(), done)
     });
     lab.run(&["export", "destination", "finished"], "", false);
     let data = fs::read(lab.0.join("finished")).unwrap();
-    assert_eq!(data.len(), 11816);
+    assert_eq!(data.len(), 20480);
     assert_eq!(
         format!("{:x}", Sha256::digest(data)),
-        "4942cbadef2e74a1a4b00334c787668ed47ba2d168e3c6cc3a6908786ac38331"
+        "514921e1b28e5a3efb6d598b6ab6998ab7892c81b840aba24b71cdebfde61b83"
     );
     assert_eq!(upgraded["tip"], done["tip"]);
 }

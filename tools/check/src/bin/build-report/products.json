@@ -5,13 +5,26 @@
     "needs": ["crate:physics/compound"]
   },
   {
-    "id": "generated:expedition/frames.rs",
-    "inputs": ["action/expedition/build.rs", "action/expedition/src/frames.json"],
+    "id": "generated:expedition/rules.sha256",
+    "inputs": [
+      "action/expedition/build.rs",
+      "action/expedition/content/",
+      "action/expedition/src/",
+      "action/replay/src/",
+      "action/space/content/",
+      "action/space/src/",
+      "physics/compound/src/"
+    ],
     "needs": ["crate:action/host"]
   },
   {
-    "id": "generated:settlement/frames.rs",
-    "inputs": ["action/settlement/build.rs", "action/settlement/src/frames.json"],
+    "id": "generated:settlement/rules.sha256",
+    "inputs": [
+      "action/replay/src/",
+      "action/settlement/build.rs",
+      "action/settlement/content/",
+      "action/settlement/src/"
+    ],
     "needs": ["crate:action/host"]
   },
   {
@@ -19,6 +32,7 @@
     "inputs": [
       "action/compare.schema.json",
       "action/content/",
+      "action/host/src/sources.rs",
       "action/scenario.schema.json",
       "action/sources.rs"
     ]
@@ -26,12 +40,12 @@
   {
     "id": "crate:action/expedition",
     "inputs": ["action/expedition/content/"],
-    "needs": ["generated:bellback.tvcp", "generated:expedition/frames.rs"]
+    "needs": ["generated:bellback.tvcp", "generated:expedition/rules.sha256"]
   },
   {
     "id": "crate:action/settlement",
     "inputs": ["action/settlement/content/"],
-    "needs": ["generated:settlement/frames.rs"]
+    "needs": ["generated:settlement/rules.sha256"]
   },
   {
     "id": "crate:action/space",
@@ -109,6 +123,7 @@
     "inputs": [
       "docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json",
       "docs/workflow-edits.json",
+      "action/host/src/sources.rs",
       "action/replay/src/message.rs",
       "action/settlement/content/alder-reach.json",
       "action/settlement/content/hearthstead.json",

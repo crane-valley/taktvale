@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{
     fs,
     io::{self, BufRead, BufReader, Write},
-    net::{Ipv4Addr, SocketAddrV4, TcpStream},
+    net::TcpStream,
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -13,20 +13,18 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_expedition::frontier::{
-    Mission, SAMPLE,
-    crew::{Guest, Log},
+use taktvale_expedition::{
+    frontier::{Button, Input as Move},
+    host::{self as expedition, Log, Voyage},
 };
 use taktvale_settlement::{
     Input, Item, Task,
-    store::{
-        Store,
-        session::{Client, Clock, Outcome, Race, Role},
-    },
+    host::{Clock, Guest, Outcome, Race, Role, Store, Village},
 };
 
 const ONLINE: &str = env!("CARGO_BIN_EXE_taktvale-online");
 const LOCAL: &str = "127.0.0.1:0";
+const NEVER: fn() -> bool = || false;
 
 struct Scratch(PathBuf);
 impl Scratch {
@@ -69,14 +67,22 @@ impl Scratch {
         });
         Service { child, rx }
     }
-    fn connect(&self, id: &str, room: &Room) -> (Service, SocketAddrV4) {
+    fn connect(&self, id: &str, room: &Room) -> (Service, u16) {
         let join = self.run(&["join", id, room.method, &room.endpoint]);
         let port = join.message("waiting")["port"].as_u64().unwrap() as u16;
-        (join, SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+        (join, port)
     }
-    fn builder(&self, n: u8, room: &Room) -> (Service, Client) {
-        let (join, addr) = self.connect(&format!("private/player-{n}"), room);
-        (join, Client::join(addr, Role::Builder(n.into())).unwrap())
+    fn builder(&self, n: u8, room: &Room) -> (Service, Guest) {
+        let (join, port) = self.connect(&format!("private/player-{n}"), room);
+        (join, enter(port, Role::Builder(n.into())).unwrap())
+    }
+    fn traveler(&self, seat: u8, room: &Room, ahead: bool) -> (Service, Traveler) {
+        let (join, port) = self.connect(&format!("private/player-{seat}"), room);
+        (join, Traveler::join(port, seat, ahead).unwrap())
+    }
+    fn expedition(&self) -> expedition::Recording {
+        let log = Log::open(&self.0.join("world/emberford")).unwrap();
+        log.recording().unwrap()
     }
     fn start(&self, stage: &str, relayed: bool, options: &[&str]) -> Room {
         let mut relay = relayed.then(|| self.run(&["relay", "private/relay", "--listen", LOCAL]));
@@ -160,16 +166,63 @@ struct Room {
     endpoint: String,
 }
 
-fn order(client: &Client, task: Task) -> Input {
-    let Role::Builder(id) = client.role() else {
+struct Traveler(expedition::Guest);
+
+impl Traveler {
+    fn join(port: u16, seat: u8, ahead: bool) -> io::Result<Self> {
+        expedition::Guest::join(port, seat - 1, ahead, &mut None, NEVER).map(Self)
+    }
+
+    fn at(&self) -> u32 {
+        self.0.log().boundary()
+    }
+
+    fn save(&self) -> expedition::Recording {
+        self.0.log().recording().unwrap()
+    }
+
+    fn finish(mut self, mut see: impl FnMut(u32)) -> io::Result<Self> {
+        while !self.0.ended() {
+            for turn in self.0.next(|| None, NEVER)? {
+                assert_eq!(turn.players, 3);
+            }
+            see(self.at());
+        }
+        assert!(self.0.traffic().receipts > 0);
+        Ok(self)
+    }
+}
+
+fn enter(port: u16, role: Role) -> io::Result<Guest> {
+    Guest::join(port, role, &mut None, NEVER)
+}
+
+fn sync(guest: &mut Guest) -> io::Result<Option<Race>> {
+    let update = guest.request(None)?;
+    assert_eq!(update.outcome, Outcome::Synced);
+    Ok(update.race)
+}
+
+fn submit(guest: &mut Guest, input: Input) -> io::Result<Outcome> {
+    Ok(guest.request(Some(input))?.outcome)
+}
+
+fn issue(guest: &mut Guest, task: Task) -> io::Result<Outcome> {
+    let input = order(guest, task);
+    submit(guest, input)
+}
+
+fn order(guest: &Guest, task: Task) -> Input {
+    let Role::Builder(id) = guest.role() else {
         unreachable!()
     };
-    Input::Issue(client.replica().camp().next(id, task).unwrap())
+    Input::Issue(guest.camp().next(id, task).unwrap())
 }
-fn wait_for(client: &mut Client, mask: u8) -> io::Result<Race> {
+
+fn wait_for(guest: &mut Guest, mask: u8) -> io::Result<Race> {
     let start = Instant::now();
     loop {
-        let race = client.sync()?.race.unwrap();
+        let race = sync(guest)?.unwrap();
         if race.connected == mask {
             return Ok(race);
         }
@@ -231,44 +284,35 @@ fn a_race_requires_both_seats_and_survives_relay_loss_and_restart() -> io::Resul
     let (_a, mut p1) = root.builder(1, &room);
     assert_eq!(p1.clock(), Clock::Race);
     let first = order(&p1, Task::Gather(100));
-    assert_eq!(p1.submit(first)?.outcome, Outcome::Forbidden);
+    assert_eq!(submit(&mut p1, first)?, Outcome::Forbidden);
     let (_b, mut p2) = root.builder(2, &room);
     assert!(wait_for(&mut p1, 3)?.running());
-    assert_eq!(
-        p1.submit(order(&p1, Task::Gather(102)))?.outcome,
-        Outcome::Forbidden
-    );
-    assert_eq!(p2.submit(first)?.outcome, Outcome::Forbidden);
-    assert_eq!(p1.submit(first)?.outcome, Outcome::Applied);
-    assert_eq!(p1.submit(first)?.outcome, Outcome::Duplicate);
-    assert_eq!(
-        p2.submit(order(&p2, Task::Gather(101)))?.outcome,
-        Outcome::Applied
-    );
-    assert_eq!(p1.sync()?.race.unwrap().winner, None);
-    assert_eq!(p1.replica().camp().players()[0].pack[0], 1);
-    let players = p1.replica().camp().players().to_owned();
+    assert_eq!(issue(&mut p1, Task::Gather(102))?, Outcome::Forbidden);
+    assert_eq!(submit(&mut p2, first)?, Outcome::Forbidden);
+    assert_eq!(submit(&mut p1, first)?, Outcome::Applied);
+    assert_eq!(submit(&mut p1, first)?, Outcome::Duplicate);
+    assert_eq!(issue(&mut p2, Task::Gather(101))?, Outcome::Applied);
+    assert_eq!(sync(&mut p1)?.unwrap().winner, None);
+    assert_eq!(p1.camp().players()[0].pack[0], 1);
+    let players = p1.camp().players().to_owned();
     room.relay.as_mut().unwrap().interrupt();
-    assert!(p1.sync().is_err());
-    assert!(p2.sync().is_err());
+    assert!(sync(&mut p1).is_err());
+    assert!(sync(&mut p2).is_err());
     let failed = room.host.message("stopped");
     assert_eq!(failed["relay_lost"], true);
     assert_eq!(failed["drained"], false);
     assert!(room.host.finish());
     let mut next = root.start("resume", false, &[]);
     let (_a, mut p1) = root.builder(1, &next);
-    assert_eq!(p1.replica().camp().players(), &players);
+    assert_eq!(p1.camp().players(), &players);
     let (_duplicate, addr) = root.connect("private/player-1", &next);
     assert_eq!(
-        Client::join(addr, Role::Builder(1)).err().unwrap().kind(),
+        enter(addr, Role::Builder(1)).err().unwrap().kind(),
         io::ErrorKind::AddrInUse
     );
     let (_b, mut p2) = root.builder(2, &next);
     let mut race = wait_for(&mut p2, 3)?;
-    assert_eq!(
-        p2.submit(order(&p2, Task::Gather(101)))?.outcome,
-        Outcome::Forbidden
-    );
+    assert_eq!(issue(&mut p2, Task::Gather(101))?, Outcome::Forbidden);
     for task in [
         Task::Gather(100),
         Task::Gather(100),
@@ -280,20 +324,18 @@ fn a_race_requires_both_seats_and_survives_relay_loss_and_restart() -> io::Resul
         Task::Craft(Item::Board),
     ] {
         assert_eq!(race.winner, None);
-        let update = p2.submit(order(&p2, task))?;
+        let input = order(&p2, task);
+        let update = p2.request(Some(input))?;
         assert_eq!(update.outcome, Outcome::Applied);
         race = update.race.unwrap();
     }
     assert_eq!(race.winner, Some(2));
     assert_eq!(race.boards, [0, 2]);
     assert_eq!(race.axes, [0, 1]);
-    assert_eq!(p1.sync()?.race, Some(race));
-    assert_eq!(
-        p1.submit(order(&p1, Task::Gather(100)))?.outcome,
-        Outcome::Forbidden
-    );
-    let tip = p1.replica().tip();
-    assert_eq!(p2.replica().tip(), tip);
+    assert_eq!(sync(&mut p1)?, Some(race));
+    assert_eq!(issue(&mut p1, Task::Gather(100))?, Outcome::Forbidden);
+    let tip = p1.store().tip();
+    assert_eq!(p2.store().tip(), tip);
     assert_eq!(next.host.stop()["tip"], tip);
     let save = Store::open(&root.0.join("world/race"))?;
     assert_eq!(save.tip(), tip);
@@ -314,32 +356,29 @@ fn another_room_a_reserved_seat_and_plaintext_cannot_take_control() -> io::Resul
     let mut b = [0; 8];
     use std::io::Read;
     if let Ok(n) = plain.read(&mut b) {
-        assert!(n == 0 || &b[..n] != b"TVJOIN01");
+        assert!(n == 0 || b[0] == 21);
     }
     let (mut bad, addr) = root.connect("other/player-1", &room);
-    assert!(Client::join(addr, Role::Builder(1)).is_err());
+    assert!(enter(addr, Role::Builder(1)).is_err());
     assert!(!bad.finish());
     for role in [Role::Builder(2), Role::Observer, Role::Director] {
         let (_j, addr) = root.connect("private/player-1", &room);
-        assert!(Client::join(addr, role).is_err());
+        assert!(enter(addr, role).is_err());
     }
     let (_j, mut p1) = root.builder(1, &room);
     let (_dup, addr) = root.connect("private/player-1", &room);
-    assert!(Client::join(addr, Role::Builder(1)).is_err());
+    assert!(enter(addr, Role::Builder(1)).is_err());
     let (_k, mut p2) = root.builder(2, &room);
     let (_l, mut p3) = root.builder(3, &room);
     let (_m, mut p4) = root.builder(4, &room);
     let cmd = order(&p2, Task::Gather(100));
-    assert_eq!(p1.submit(cmd)?.outcome, Outcome::Forbidden);
-    assert_eq!(p2.submit(cmd)?.outcome, Outcome::Applied);
-    assert_eq!(
-        p1.submit(order(&p1, Task::Gather(101)))?.outcome,
-        Outcome::Applied
-    );
+    assert_eq!(submit(&mut p1, cmd)?, Outcome::Forbidden);
+    assert_eq!(submit(&mut p2, cmd)?, Outcome::Applied);
+    assert_eq!(issue(&mut p1, Task::Gather(101))?, Outcome::Applied);
     for client in [&mut p1, &mut p2, &mut p3, &mut p4] {
-        assert!(client.sync()?.race.is_none());
-        assert_eq!(client.replica().camp().players()[0].pack[1], 1);
-        assert_eq!(client.replica().camp().players()[1].pack[0], 1);
+        assert!(sync(client)?.is_none());
+        assert_eq!(client.camp().players()[0].pack[1], 1);
+        assert_eq!(client.camp().players()[1].pack[0], 1);
     }
     let report = room.host.stop();
     assert_eq!(
@@ -353,37 +392,26 @@ fn another_room_a_reserved_seat_and_plaintext_cannot_take_control() -> io::Resul
 fn two_players_relay_an_expedition_then_rejoin_directly_from_tick_zero() -> io::Result<()> {
     let root = Scratch::new();
     assert!(root.issue("emberford", "2", "private"));
-    let new_log = || Log::new(Mission::read(SAMPLE.as_bytes()).unwrap());
     for (verb, relay, first, last) in [("host", true, 0, 24), ("resume", false, 24, 63)] {
         let mut room = root.start(verb, relay, &["--until", &last.to_string()]);
         if !relay {
-            let (_bad, addr) = root.connect("private/player-1", &room);
-            assert!(Guest::connect(new_log()?, addr.port(), 1).is_err());
+            let (_bad, port) = root.connect("private/player-1", &room);
+            assert!(Traveler::join(port, 2, false).is_err());
         }
-        let (mut a, addr1) = root.connect("private/player-1", &room);
-        let (mut b, addr2) = root.connect("private/player-2", &room);
-        let mut one = Guest::connect(new_log()?, addr1.port(), 0)?;
-        let mut two = Guest::connect(new_log()?, addr2.port(), 1)?;
-        assert_eq!(one.log().boundary(), first);
-        assert_eq!(two.log().boundary(), first);
-        let second = thread::spawn(move || -> io::Result<_> {
-            for _ in first..last {
-                assert_eq!(two.advance(None)?.players, 3);
-            }
-            Ok(two.log().save())
-        });
-        for _ in first..last {
-            assert_eq!(one.advance(None)?.players, 3);
-        }
-        let save = second.join().unwrap()?;
-        assert_eq!(save, one.log().save());
-        assert_eq!(save.verify().unwrap().save(), save);
+        let (mut a, one) = root.traveler(1, &room, false);
+        let (mut b, two) = root.traveler(2, &room, false);
+        assert_eq!((one.at(), two.at()), (first, first));
+        let second = thread::spawn(move || two.finish(|_| {}));
+        let one = one.finish(|_| {})?;
+        let save = second.join().unwrap()?.save();
+        assert_eq!(save, one.save());
+        assert_eq!(save.local().tick, last);
         let report = room.host.message("stopped");
         assert_eq!(report["cursor"], last);
         assert_eq!(report["traffic"]["joined"], 2);
-        assert_eq!(report["state"], one.log().game().digest());
+        assert_eq!(report["state"], save.local().state);
         assert!(room.host.finish());
-        assert_eq!(save, Log::open(&root.0.join("world/emberford"))?.save());
+        assert_eq!(save, root.expedition());
         assert!(a.finish());
         assert!(b.finish());
     }
@@ -415,29 +443,26 @@ fn a_host_must_reserve_its_seats_before_creating_a_world() {
 fn a_player_can_reclaim_a_lobby_seat_after_losing_a_connection() -> io::Result<()> {
     let root = Scratch::new();
     assert!(root.issue("emberford", "2", "private"));
-    let new_log = || Log::new(Mission::read(SAMPLE.as_bytes()).unwrap());
     let mut room = root.start("host", false, &["--until", "1"]);
-    let (mut first, addr) = root.connect("private/player-1", &room);
-    let mut waiting = Guest::connect(new_log()?, addr.port(), 0)?;
-    let waiter = thread::spawn(move || waiting.advance(None));
+    let (mut first, waiting) = root.traveler(1, &room, false);
+    let waiter = thread::spawn(move || waiting.finish(|_| {}));
     thread::sleep(Duration::from_millis(50));
     first.interrupt();
     assert!(waiter.join().unwrap().is_err());
 
     let start = Instant::now();
-    let (mut replacement, mut one) = loop {
-        let (join, addr) = root.connect("private/player-1", &room);
-        if let Ok(guest) = Guest::connect(new_log()?, addr.port(), 0) {
+    let (mut replacement, one) = loop {
+        let (join, port) = root.connect("private/player-1", &room);
+        if let Ok(guest) = Traveler::join(port, 1, false) {
             break (join, guest);
         }
         assert!(start.elapsed() < Duration::from_secs(5));
         thread::sleep(Duration::from_millis(25));
     };
-    let (mut last, addr) = root.connect("private/player-2", &room);
-    let mut two = Guest::connect(new_log()?, addr.port(), 1)?;
-    let reply = thread::spawn(move || two.advance(None));
-    assert_eq!(one.advance(None)?.players, 3);
-    assert_eq!(reply.join().unwrap()?.players, 3);
+    let (mut last, two) = root.traveler(2, &room, false);
+    let reply = thread::spawn(move || two.finish(|_| {}));
+    assert_eq!(one.finish(|_| {})?.at(), 1);
+    assert_eq!(reply.join().unwrap()?.at(), 1);
     let end = room.host.message("stopped");
     assert_eq!(end["cursor"], 1);
     assert_eq!(end["traffic"]["lost"], 1);
@@ -452,66 +477,50 @@ fn a_player_can_reclaim_a_lobby_seat_after_losing_a_connection() -> io::Result<(
 fn an_expedition_seat_can_rejoin_while_the_other_player_keeps_advancing() -> io::Result<()> {
     let root = Scratch::new();
     assert!(root.issue("emberford", "2", "private"));
-    let new_log = || Log::new(Mission::read(SAMPLE.as_bytes()).unwrap());
     for (verb, relay) in [("host", false), ("resume", true)] {
         let mut room = root.start(verb, relay, &[]);
-        let connect = if relay {
-            Guest::connect_buffered
-        } else {
-            Guest::connect
-        };
-        let (mut a, addr1) = root.connect("private/player-1", &room);
-        let (mut b, addr2) = root.connect("private/player-2", &room);
-        let mut one = connect(new_log()?, addr1.port(), 0)?;
-        let mut two = connect(new_log()?, addr2.port(), 1)?;
-        let (gap, observed) = mpsc::sync_channel(1);
-        let first = thread::spawn(move || -> io::Result<Guest> {
-            let mut absent = false;
-            loop {
-                match one.advance(None) {
-                    Ok(turn) if turn.players == 1 && !absent => {
-                        absent = true;
-                        gap.send(one.log().boundary()).unwrap();
+        let (mut a, mut one) = root.traveler(1, &room, relay);
+        let (mut b, mut two) = root.traveler(2, &room, relay);
+        let (gap, observed) = mpsc::channel();
+        let first = thread::spawn(move || -> io::Result<Traveler> {
+            while !one.0.ended() {
+                for turn in one.0.next(|| None, NEVER)? {
+                    if turn.players == 1 {
+                        let _ = gap.send(one.at());
                     }
-                    Ok(_) => {}
-                    Err(_) if one.paused() => return Ok(one),
-                    Err(err) => return Err(err),
                 }
             }
+            Ok(one)
         });
-        for _ in 0..5 {
-            assert_eq!(two.advance(None)?.players, 3);
+        let start = two.at();
+        while two.at() < start + 5 {
+            for turn in two.0.next(|| None, NEVER)? {
+                assert_eq!(turn.players, 3);
+            }
         }
         b.interrupt();
         drop(two);
         let missing = observed.recv_timeout(Duration::from_secs(10)).unwrap();
-        let (mut replacement, addr) = root.connect("private/player-2", &room);
-        let mut again = connect(new_log()?, addr.port(), 1)?;
-        let joined = again.log().boundary();
+        let (mut replacement, again) = root.traveler(2, &room, relay);
+        let joined = again.at();
         assert!(joined >= missing);
-        assert_eq!(again.binding(), 2);
-        for _ in 0..7 {
-            assert_eq!(again.advance(None)?.players, 3);
-        }
-        writeln!(room.host.child.stdin.take().unwrap(), "stop")?;
-        while let Ok(turn) = again.advance(None) {
-            assert_eq!(turn.players, 3);
-        }
-        assert!(again.paused());
-        let retained = first.join().unwrap()?;
-        assert_eq!(retained.binding(), 1);
-        assert_eq!(retained.log().save(), again.log().save());
+        let mut signal = room.host.child.stdin.take();
+        let again = again.finish(|at| {
+            if at >= joined + 7
+                && let Some(mut pipe) = signal.take()
+            {
+                writeln!(pipe, "stop").unwrap();
+            }
+        })?;
+        assert_eq!(first.join().unwrap()?.save(), again.save());
         let report = room.host.message("stopped");
-        assert_eq!(report["cursor"], again.log().boundary());
+        assert_eq!(report["cursor"], again.at());
         assert_eq!(report["traffic"]["joined"], 3);
         assert_eq!(report["traffic"]["lost"], 1);
         assert_eq!(report["traffic"]["receipts"], 2);
         assert_eq!(report["drained"], true);
         assert!(room.host.finish() && a.finish() && replacement.finish());
-        assert_eq!(
-            Log::open(&root.0.join("world/emberford"))?.save(),
-            again.log().save()
-        );
+        assert_eq!(root.expedition(), again.save());
     }
     Ok(())
 }
@@ -528,7 +537,7 @@ fn an_invite_binds_the_issuer_the_game_and_one_key() -> io::Result<()> {
     fs::write(&manifest, serde_json::to_vec(&wrong)?)?;
     let mut room = root.start("host", false, &[]);
     let (mut join, address) = root.connect("private/player-1", &room);
-    assert!(Client::join(address, Role::Builder(1)).is_err());
+    assert!(enter(address, Role::Builder(1)).is_err());
     assert!(!join.finish());
     fs::write(&manifest, serde_json::to_vec(&roster)?)?;
     fs::write(invite.join("role"), "player-2")?;
@@ -536,7 +545,7 @@ fn an_invite_binds_the_issuer_the_game_and_one_key() -> io::Result<()> {
     assert!(!forged.finish());
     assert!(forged.rx.try_recv().is_err());
     let (_valid, mut second) = root.builder(2, &room);
-    assert_eq!(second.sync()?.outcome, Outcome::Synced);
+    assert_eq!(sync(&mut second)?, None);
     room.host.stop();
     Ok(())
 }
@@ -553,14 +562,11 @@ fn active_relay_pairs_keep_their_reservations_until_disconnect() -> io::Result<(
     assert!(!duplicate.finish());
     assert!(!root.0.join("other").exists());
     let (mut extra, addr) = root.connect("private/player-1", &room);
-    assert!(Client::join(addr, Role::Builder(1)).is_err());
+    assert!(enter(addr, Role::Builder(1)).is_err());
     assert!(!extra.finish());
-    assert_eq!(
-        p1.submit(order(&p1, Task::Gather(100)))?.outcome,
-        Outcome::Applied
-    );
-    assert_eq!(p2.sync()?.outcome, Outcome::Synced);
-    assert_eq!(p2.replica().camp().players()[0].pack[0], 1);
+    assert_eq!(issue(&mut p1, Task::Gather(100))?, Outcome::Applied);
+    assert_eq!(sync(&mut p2)?, None);
+    assert_eq!(p2.camp().players()[0].pack[0], 1);
     room.host.stop();
     Ok(())
 }
@@ -617,7 +623,7 @@ fn a_restarted_host_can_reclaim_a_silent_relay_pair() -> io::Result<()> {
         method: "--relay",
     };
     let (_old, mut player) = root.builder(1, &room);
-    assert_eq!(player.sync()?.race.unwrap().connected, 1);
+    assert_eq!(sync(&mut player)?.unwrap().connected, 1);
     room.host.interrupt();
     held[0].shutdown(Shutdown::Both)?;
 
@@ -640,13 +646,31 @@ fn a_restarted_host_can_reclaim_a_silent_relay_pair() -> io::Result<()> {
         }
     }
     let (_new, mut again) = root.builder(1, &room);
-    assert_eq!(again.sync()?.race.unwrap().connected, 1);
-    assert!(player.sync().is_err());
+    assert_eq!(sync(&mut again)?.unwrap().connected, 1);
+    assert!(sync(&mut player).is_err());
     room.host.stop();
     relay.stop();
     for pipe in pipes {
         pipe.join().unwrap();
     }
+    Ok(())
+}
+
+#[test]
+fn a_player_may_leave_with_unread_news() -> io::Result<()> {
+    let root = Scratch::new();
+    assert!(root.issue("race", "2", "private"));
+    let mut room = root.start("host", false, &[]);
+    let (mut left, one) = root.builder(1, &room);
+    let (mut right, mut two) = root.builder(2, &room);
+    drop(one);
+    assert!(left.finish());
+    wait_for(&mut two, 2)?;
+    let (_left, _one) = root.builder(1, &room);
+    thread::sleep(Duration::from_millis(500));
+    drop(two);
+    assert!(right.finish());
+    assert_eq!(room.host.stop()["transport_errors"], 0);
     Ok(())
 }
 
@@ -666,37 +690,26 @@ fn race_timber_is_reserved_even_after_an_odd_harvest() -> io::Result<()> {
             Task::Gather(101),
             Task::Craft(Item::Board),
         ] {
-            assert_eq!(
-                builder.submit(order(builder, task))?.outcome,
-                Outcome::Applied
-            );
+            assert_eq!(issue(builder, task)?, Outcome::Applied);
         }
         let axe = Task::Craft(Item::Axe);
-        assert_eq!(
-            builder.submit(order(builder, axe))?.outcome,
-            Outcome::Forbidden
-        );
+        assert_eq!(issue(builder, axe)?, Outcome::Forbidden);
         for task in [Task::Gather(100), axe, Task::Gather(100)] {
-            assert_eq!(
-                builder.submit(order(builder, task))?.outcome,
-                Outcome::Applied
-            );
+            assert_eq!(issue(builder, task)?, Outcome::Applied);
         }
-        assert_eq!(
-            builder.submit(order(builder, Task::Gather(100)))?.outcome,
-            Outcome::Forbidden
-        );
+        assert_eq!(issue(builder, Task::Gather(100))?, Outcome::Forbidden);
     }
-    let _ = one.sync()?;
-    for player in &one.replica().camp().players()[..2] {
+    let _ = sync(&mut one)?;
+    for player in &one.camp().players()[..2] {
         assert_eq!(player.pack[Item::Timber as usize], 4);
         assert_eq!(player.pack[Item::Axe as usize], 1);
     }
     for n in 1..=2 {
-        let turn = one.submit(order(&one, Task::Craft(Item::Board)))?;
+        let board = order(&one, Task::Craft(Item::Board));
+        let turn = one.request(Some(board))?;
         assert_eq!(turn.race.unwrap().winner, (n == 2).then_some(1));
     }
-    assert_eq!(two.sync()?.race.unwrap().winner, Some(1));
+    assert_eq!(sync(&mut two)?.unwrap().winner, Some(1));
     assert!(room.host.stop()["drained"].is_boolean());
     Ok(())
 }
@@ -707,65 +720,35 @@ fn a_console_pause_collects_both_receipts_without_committing_the_input_queue() -
     assert!(root.issue("emberford", "2", "private"));
     for (verb, relay) in [("host", true), ("resume", false)] {
         let mut room = root.start(verb, relay, &[]);
-        let join = |seat: u8| -> io::Result<_> {
-            let (channel, addr) = root.connect(&format!("private/player-{seat}"), &room);
-            let log = Log::new(Mission::read(SAMPLE.as_bytes()).unwrap())?;
-            let connect = if relay {
-                Guest::connect_buffered
-            } else {
-                Guest::connect
-            };
-            Ok((channel, connect(log, addr.port(), seat - 1)?))
-        };
-        let (mut a, one) = join(1)?;
-        let (mut b, two) = join(2)?;
-        let start = one.log().boundary();
-        let signal = room.host.child.stdin.take().unwrap();
-        let play =
-            |mut player: Guest, mut stop: Option<std::process::ChildStdin>| -> io::Result<Guest> {
-                loop {
-                    if player.log().boundary() == start + 9
-                        && let Some(pipe) = &mut stop
-                    {
-                        writeln!(pipe, "stop")?;
-                    }
-                    match player.advance(None) {
-                        Ok(turn) => assert_eq!(turn.players, 3),
-                        Err(err) if player.paused() => {
-                            assert_eq!(err.kind(), io::ErrorKind::ConnectionAborted);
-                            assert_eq!(player.traffic().receipts, 1);
-                            return Ok(player);
-                        }
-                        Err(err) => return Err(err),
-                    }
-                }
-            };
-        let (left, right) = thread::scope(|s| -> io::Result<_> {
-            let seat_two = s.spawn(|| play(two, None));
-            Ok((play(one, Some(signal))?, seat_two.join().unwrap()?))
+        let (mut a, one) = root.traveler(1, &room, relay);
+        let (mut b, two) = root.traveler(2, &room, relay);
+        let start = one.at();
+        let mut signal = room.host.child.stdin.take();
+        let right = thread::spawn(move || two.finish(|_| {}));
+        let left = one.finish(|at| {
+            if at >= start + 9
+                && let Some(mut pipe) = signal.take()
+            {
+                writeln!(pipe, "stop").unwrap();
+            }
         })?;
-        assert_eq!(left.log().save(), right.log().save());
-        assert!(left.log().boundary() >= start + 9);
+        assert_eq!(left.save(), right.join().unwrap()?.save());
+        assert!(left.at() >= start + 9);
         let report = room.host.message("stopped");
-        assert_eq!(report["cursor"], left.log().boundary());
+        assert_eq!(report["cursor"], left.at());
         assert_eq!(report["traffic"]["lost"], 0);
         assert_eq!(report["traffic"]["receipts"], 2);
         assert_eq!(report["drained"], true);
         assert!(room.host.finish() && a.finish() && b.finish());
-        assert_eq!(
-            left.log().save(),
-            Log::open(&root.0.join("world/emberford"))?.save()
-        );
+        assert_eq!(left.save(), root.expedition());
     }
     Ok(())
 }
 
 #[test]
 fn relayed_manual_input_preserves_order_and_discards_the_uncommitted_tail() -> io::Result<()> {
-    use taktvale_expedition::frontier::{Button, Input as Move};
     let root = Scratch::new();
     assert!(root.issue("emberford", "2", "private"));
-    let new_log = || Log::new(Mission::read(SAMPLE.as_bytes()).unwrap());
     let commands = [
         Move {
             x: 1,
@@ -781,38 +764,28 @@ fn relayed_manual_input_preserves_order_and_discards_the_uncommitted_tail() -> i
     for (verb, first, last) in [("host", 0, 9), ("resume", 9, 17)] {
         let mut room = root.start(verb, true, &["--until", &last.to_string()]);
         room.endpoint = room.endpoint.replacen("127.0.0.1", "localhost", 1);
-        let (mut a, p1) = root.connect("private/player-1", &room);
-        let (mut b, p2) = root.connect("private/player-2", &room);
-        let mut one = Guest::connect_buffered(new_log()?, p1.port(), 0)?;
-        let mut two = Guest::connect_buffered(new_log()?, p2.port(), 1)?;
-        assert_eq!(one.log().boundary(), first);
-        assert_eq!(two.log().boundary(), first);
-        let peer = thread::spawn(move || -> io::Result<_> {
-            for _ in first..last {
-                assert_eq!(two.advance(None)?.players, 3);
-            }
-            Ok(two.log().save())
-        });
-        for tick in first..last {
-            let input = commands[((tick - first) % 2) as usize];
-            let turn = one.advance(Some(input))?;
-            let expected = if tick < first + 5 {
-                Move::default()
-            } else {
-                commands[((tick - first - 5) % 2) as usize]
-            };
-            assert_eq!(turn.commands[0], expected);
-            assert_eq!(turn.players, 3);
+        let (mut a, mut one) = root.traveler(1, &room, true);
+        let (mut b, two) = root.traveler(2, &room, true);
+        assert_eq!((one.at(), two.at()), (first, first));
+        let peer = thread::spawn(move || two.finish(|_| {}));
+        let mut orders = commands.iter().copied().cycle();
+        let mut played = vec![];
+        while !one.0.ended() {
+            let turns = one.0.next(|| orders.next(), NEVER)?;
+            assert!(turns.iter().all(|turn| turn.players == 3));
+            played.extend(turns.iter().map(|turn| turn.commands[0]));
         }
-        let save = peer.join().unwrap()?;
-        assert_eq!(save, one.log().save());
+        assert_eq!(played.len() as u32, last - first);
+        assert!(played.iter().eq(commands.iter().cycle().take(played.len())));
+        let save = peer.join().unwrap()?.save();
+        assert_eq!(save, one.save());
         let report = room.host.message("stopped");
         assert_eq!(report["traffic"]["lost"], 0);
         assert_eq!(report["drained"], true);
         assert_eq!(report["cursor"], last);
         assert!(room.host.finish());
         assert!(a.finish() && b.finish());
-        assert_eq!(Log::open(&root.0.join("world/emberford"))?.save(), save);
+        assert_eq!(root.expedition(), save);
     }
     Ok(())
 }

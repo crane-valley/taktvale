@@ -1,8 +1,6 @@
 pub mod campaign;
 pub mod compose;
 pub mod contact;
-#[cfg(feature = "host")]
-pub mod crew;
 mod guide;
 mod journal;
 pub mod world;
@@ -13,6 +11,8 @@ mod mission;
 mod report;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "host")]
+mod timeline;
 use crate::{
     hunt,
     wilds::{self, Coord},
@@ -22,6 +22,8 @@ pub use land::*;
 pub use mission::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(feature = "host")]
+pub use timeline::*;
 
 type Result<T> = std::result::Result<T, &'static str>;
 pub const M: i32 = taktvale_space::METRE as i32;
@@ -131,6 +133,7 @@ pub struct State {
     pub renew: Vec<u32>,
     pub progress: Progress,
 }
+#[derive(Clone)]
 pub struct Game {
     mission: Mission,
     state: State,

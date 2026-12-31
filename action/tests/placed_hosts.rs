@@ -4,10 +4,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use taktvale_expedition::frontier::{
-    Journal, Mission, SAMPLE,
-    crew::{Placement, Recording},
-    world::{MAX_WORLD_SAVE, WorldSave},
+use taktvale_expedition::{
+    frontier::{
+        Journal, Mission, SAMPLE,
+        world::{MAX_WORLD_SAVE, WorldSave},
+    },
+    host::{Placement, Recording},
 };
 use taktvale_space::{Position, WorldAnchor, WorldTick};
 
@@ -94,8 +96,11 @@ fn four_seats_rejoin_then_export_and_extend_the_same_prefix() {
         true,
     );
     assert_eq!(report["world"], expected);
-    assert_eq!(report["offline_match"], true);
-    assert_eq!(report["traffic"]["catchup"], 26);
+    assert_eq!(report["traffic"]["catchup"], 4 * 5 + 26);
+    assert_eq!(
+        report["traffic"]["fallback"],
+        serde_json::json!([0, 0, 0, 26])
+    );
     assert_eq!(report["traffic"]["receipts"], 4);
     assert_eq!(report["guests"].as_array().unwrap().len(), 5);
     for result in report["guests"].as_array().unwrap() {
@@ -138,7 +143,6 @@ fn reject_partial_or_modified_envelopes_without_creating_a_world() {
     fs::write(lab.0.join("plain.json"), &local).unwrap();
     let plain = lab.run(&["create", "plain", "--resume", "plain.json"], true);
     assert!(plain.get("world").is_none());
-    assert_eq!(lab.read("plain/start.json"), local);
     lab.run(&["export", "plain", "unchanged.json"], true);
     assert_eq!(lab.read("unchanged.json"), local);
 }

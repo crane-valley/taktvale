@@ -1,7 +1,7 @@
 use super::*;
-use crate::online::{Link, serve_with_clock};
+use crate::online::{Link, serve};
 use std::{thread, time::Instant};
-use store::session::{Clock, Race, Role, endpoint};
+use taktvale_settlement::host::Clock;
 
 fn score(game: &Village) -> Race {
     game.link.as_ref().unwrap().race.unwrap()
@@ -29,7 +29,7 @@ fn play(render: bool) -> Result<()> {
     let d = Root(path);
     let mut a = fresh()?;
     let mut b = fresh()?;
-    let store = Store::create(&d.0.join("world"), a.world.map().clone())?;
+    let store = found(a.world.map())?.create(&d.0.join("world"))?;
     let size = [1280, 720];
     let mut easel = if render {
         Some(Easel::new(&Village::land(false), size, a.desk.look)?)
@@ -48,15 +48,15 @@ fn play(render: bool) -> Result<()> {
         }
         Ok(())
     };
-    serve_with_clock(store, endpoint("127.0.0.1:0")?, Clock::Race, |addr| {
-        a.attach(Link::start(addr, Role::Builder(1))?.0);
+    serve(store, 0, Clock::Race, |port| {
+        a.attach(Link::start(port, Role::Builder(1))?.0);
         assert!(!score(&a).running());
         choose(&mut a, 100)?;
         a.button(Key::E)?;
         assert!(!a.busy());
         assert_eq!(a.ttl, 0);
         screen(&a, "race-wait.png")?;
-        b.attach(Link::start(addr, Role::Builder(2))?.0);
+        b.attach(Link::start(port, Role::Builder(2))?.0);
         wait_for(&mut a, |g| score(g).running())?;
         assert!(score(&b).running());
         assert_eq!((a.seat, b.seat), (0, 1));

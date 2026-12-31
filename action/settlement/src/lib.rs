@@ -1,18 +1,18 @@
 pub mod brief;
 mod economy;
-#[cfg(feature = "host")]
-mod frames {
-    include!(concat!(env!("OUT_DIR"), "/frames.rs"));
-}
-#[cfg(feature = "host")]
-pub mod observe;
 pub use economy::Ledger;
+#[cfg(feature = "host")]
+mod event;
+#[cfg(feature = "host")]
+mod exchange;
+#[cfg(feature = "host")]
+pub mod host;
 mod order;
 pub use order::Progress;
+#[cfg(feature = "host")]
+mod race;
 mod regions;
 pub mod replay;
-#[cfg(feature = "host")]
-pub mod store;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;

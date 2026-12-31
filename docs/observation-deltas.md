@@ -148,9 +148,9 @@ might be waiting for game receipts.
 ## Wire format
 
 [The codec](../action/host/src/replication/wire.rs) uses the same
-[bounded fields](wire-schema.md#checked-binary-io) as the command codecs.
-The variable observation body has its own version. No command schema,
-save, cooked data, exact session frame or game receipt format changes.
+[bounded fields](world-journal.md#checked-fields) as the session. The
+observation body has its own version and shares no frame with the session or
+a world file.
 All integers are little endian.
 
 * Request 1 is 20 bytes. Send `TVR1`, game (1 Emberford or 2 Alder Reach),

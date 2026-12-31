@@ -9,7 +9,10 @@ use std::{
     process::ExitCode,
 };
 use taktvale_settlement::brief::{Blocked, Extension};
-use taktvale_settlement::{Input, Key, MAX_BYTES, Map, Plan, SAMPLE, store::Store};
+use taktvale_settlement::{
+    Input, Key, MAX_BYTES, Map, Plan, SAMPLE,
+    host::{Store, Village, found},
+};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -26,7 +29,7 @@ fn sample() -> Result<Plan> {
 }
 
 fn upgrade(plan: Plan, new_dir: &str) -> Result<Value> {
-    let mut store = Store::create(Path::new(new_dir), plan.map.clone())?;
+    let mut store = found(&plan.map)?.create(Path::new(new_dir))?;
     store.run_plan(&plan, plan.inputs.len())?;
     Ok(store.view())
 }
@@ -69,7 +72,7 @@ fn run(args: &[String]) -> Result<Value> {
                 []=>Map::read(&read(io::stdin().lock())?)?,
                 _=>session::source(opts)?.map,
             };
-            Ok(Store::create(Path::new(root),map)?.view())
+            Ok(found(&map)?.create(Path::new(root))?.view())
         }
         [op,root] if op=="inspect"=>Ok(Store::open(Path::new(root))?.view()),
         [op,root,p,g,n] if op=="lookup"=>{
@@ -106,8 +109,8 @@ fn run(args: &[String]) -> Result<Value> {
             store.export(Path::new(file))?;
             Ok(store.view())
         }
-        [op,file,root] if op=="import"=>Ok(Store::import(Path::new(file),Path::new(root))?.view()),
-        _=>Err("Expected serve WORLD ADDRESS [--guided|--race] [--observe PORT] [--record NEW_PLAN [--from SOURCE]], join ADDRESS ROLE, tour ADDRESS COUNT SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, upgrade --brief FILE NEW_DIR, extend WORLD FILE [--publish PREVIEW_ID NEW_DIR], export DIR NEW_FILE or import FILE NEW_DIR".into()),
+        [op,file,root] if op=="import"=>Ok(Store::import(Path::new(file))?.create(Path::new(root))?.view()),
+        _=>Err("Expected serve WORLD ADDRESS [--guided|--race] [--observe PORT] [--record NEW_PLAN], join ADDRESS ROLE, tour ADDRESS COUNT|end SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, upgrade --brief FILE NEW_DIR, extend WORLD FILE [--publish PREVIEW_ID NEW_DIR], export DIR NEW_FILE or import FILE NEW_DIR".into()),
     }
 }
 fn main() -> ExitCode {

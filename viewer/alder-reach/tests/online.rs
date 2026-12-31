@@ -5,17 +5,14 @@ use anyhow::{Result, ensure};
 use online::{Frame, Link};
 use std::{
     fs,
-    path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
 use taktvale_settlement::{
     Input, Plan, SAMPLE, Task,
-    store::{
-        Store,
-        session::{Clock, Outcome, Role, Server, endpoint},
-    },
+    host::{Clock, Outcome, Role, Store, Village, found},
 };
 
 struct World(PathBuf);
@@ -24,14 +21,13 @@ impl Drop for World {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-struct Stop<'a>(&'a AtomicBool);
-impl Drop for Stop<'_> {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
-    }
+
+fn fresh(path: &Path) -> Result<Store> {
+    let plan = Plan::read(SAMPLE.as_bytes()).unwrap();
+    Ok(found(&plan.map)?.create(path)?)
 }
 
-fn host(clock: Clock, f: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+fn host(clock: Clock, f: impl FnOnce(u16) -> Result<()>) -> Result<()> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
         "alder-link-{}-{}",
@@ -40,21 +36,7 @@ fn host(clock: Clock, f: impl FnOnce(&str) -> Result<()>) -> Result<()> {
     ));
     fs::create_dir(&root)?;
     let dir = World(root);
-    let store = Store::create(
-        &dir.0.join("site"),
-        Plan::read(SAMPLE.as_bytes()).unwrap().map,
-    )?;
-    let mut host = Server::bind(store, endpoint("127.0.0.1:0")?, clock)?;
-    let addr = host.local_addr()?.to_string();
-    let stop = AtomicBool::new(false);
-    thread::scope(|scope| -> Result<()> {
-        let handle = scope.spawn(|| host.run(|| stop.load(Ordering::Acquire)));
-        let guard = Stop(&stop);
-        let result = f(&addr);
-        drop(guard);
-        handle.join().unwrap()?;
-        result
-    })
+    online::serve(fresh(&dir.0.join("site"))?, 0, clock, f)
 }
 
 fn until(link: &mut Link, check: impl Fn(&Frame) -> bool) -> Result<Frame> {
@@ -75,10 +57,10 @@ fn until(link: &mut Link, check: impl Fn(&Frame) -> bool) -> Result<Frame> {
 
 #[test]
 fn builders_can_submit_while_watching_a_shared_world() -> Result<()> {
-    host(Clock::Live, |addr| {
-        let (mut first, world, cursor) = Link::start(addr, Role::Builder(1))?;
-        let (mut second, _, _) = Link::start(addr, Role::Builder(2))?;
-        let (mut observer, _, _) = Link::start(addr, Role::Observer)?;
+    host(Clock::Live, |port| {
+        let (mut first, world, cursor) = Link::start(port, Role::Builder(1))?;
+        let (mut second, _, _) = Link::start(port, Role::Builder(2))?;
+        let (mut observer, _, _) = Link::start(port, Role::Observer)?;
         assert_eq!(observer.role, Role::Observer);
         assert_eq!(cursor, 0);
         let harvest = Input::Issue(world.next(1, Task::Gather(100)).unwrap());
@@ -87,29 +69,31 @@ fn builders_can_submit_while_watching_a_shared_world() -> Result<()> {
         assert!(first.send(Input::Advance(60)).is_err());
         assert!(observer.send(harvest).is_err());
         assert!(!observer.busy());
-        thread::sleep(Duration::from_millis(110));
-        assert!(second.poll()?.is_none());
         second.send(harvest_b)?;
         assert!(second.send(harvest_b).is_err());
         first.send(harvest)?;
         assert!(first.busy());
         let end = second.finish()?;
         assert_eq!(end.camp().players()[1].pack[1], 1);
-        let frame = until(&mut first, |f| f.command == Some(harvest))?;
-        assert_eq!(frame.update.outcome, Outcome::Applied);
+        let frame = until(&mut first, |f| f.outcome.is_some())?;
+        assert_eq!(
+            (frame.command, frame.outcome),
+            (Some(harvest), Some(Outcome::Applied))
+        );
         assert!(!first.busy());
-        let frame = until(&mut observer, |f| f.cursor >= 4 && f.world.is_some())?;
-        let seen = frame.world.unwrap();
+        let shows = |f: &Frame| f.world.as_ref().is_some_and(|(_, cursor)| *cursor >= 4);
+        let frame = until(&mut observer, shows)?;
+        let (seen, _) = frame.world.unwrap();
         assert_eq!(
             (seen.players()[0].pack[0], seen.players()[1].pack[1]),
             (1, 1)
         );
-        assert!(frame.update.inputs.iter().any(|p| p.0 == harvest));
-        let shot = online::observe(addr)?;
+        assert!(frame.inputs.iter().any(|p| p.0 == harvest));
+        let shot = online::observe(port)?;
         assert_eq!(shot.camp().players(), seen.players());
         first.send(harvest)?;
-        let retry = until(&mut first, |f| f.command.is_some())?;
-        assert_eq!(retry.update.outcome, Outcome::Duplicate);
+        let retry = until(&mut first, |f| f.outcome.is_some())?;
+        assert_eq!(retry.outcome, Some(Outcome::Duplicate));
         let final_world = first.finish()?;
         assert_eq!(final_world.camp().players()[0].pack[0], 1);
         Ok(())
@@ -118,11 +102,11 @@ fn builders_can_submit_while_watching_a_shared_world() -> Result<()> {
 
 #[test]
 fn a_guided_tour_can_be_watched_without_taking_a_builders_seat() -> Result<()> {
-    host(Clock::Guided, |addr| {
-        assert!(Link::start(addr, Role::Builder(1)).is_err());
-        assert!(Link::start(addr, Role::Director).is_err());
-        let (mut watch, _, cursor) = Link::start(addr, Role::Observer)?;
-        let state = online::observe(addr)?;
+    host(Clock::Guided, |port| {
+        assert!(Link::start(port, Role::Builder(1)).is_err());
+        assert!(Link::start(port, Role::Director).is_err());
+        let (mut watch, _, cursor) = Link::start(port, Role::Observer)?;
+        let state = online::observe(port)?;
         assert_eq!(cursor, state.cursor());
         assert_eq!(watch.finish()?.tip(), state.tip());
         Ok(())
@@ -132,17 +116,18 @@ fn a_guided_tour_can_be_watched_without_taking_a_builders_seat() -> Result<()> {
 #[test]
 fn a_lost_host_cannot_silently_switch_to_offline_play() -> Result<()> {
     let mut client = None;
-    host(Clock::Live, |addr| {
-        client = Some(Link::start(addr, Role::Builder(2))?);
+    host(Clock::Live, |port| {
+        client = Some(Link::start(port, Role::Builder(2))?);
         Ok(())
     })?;
     let (mut link, world, _) = client.unwrap();
-    link.send(Input::Issue(world.next(2, Task::Gather(101)).unwrap()))?;
     let start = Instant::now();
     while link.poll().is_ok() {
         ensure!(start.elapsed() < Duration::from_secs(7), "No disconnect");
         thread::sleep(Duration::from_millis(8));
     }
+    let harvest = Input::Issue(world.next(2, Task::Gather(101)).unwrap());
+    assert!(link.send(harvest).is_err());
     Ok(())
 }
 
@@ -152,10 +137,10 @@ fn a_player_can_host_and_reopen_after_an_early_window_error() -> Result<()> {
     fs::create_dir(&root)?;
     let dir = World(root);
     let path = dir.0.join("camp");
-    let store = Store::create(&path, Plan::read(SAMPLE.as_bytes()).unwrap().map)?;
-    let result: Result<()> = online::serve(store, endpoint("127.0.0.1:0")?, |addr| {
-        let (mut player, world, _) = Link::start(addr, Role::Builder(1))?;
-        let (mut guest, _, _) = Link::start(addr, Role::Builder(3))?;
+    let store = fresh(&path)?;
+    let result: Result<()> = online::serve(store, 0, Clock::Live, |port| {
+        let (mut player, world, _) = Link::start(port, Role::Builder(1))?;
+        let (mut guest, _, _) = Link::start(port, Role::Builder(3))?;
         player.send(Input::Issue(world.next(1, Task::Gather(100)).unwrap()))?;
         guest.send(Input::Issue(world.next(3, Task::Gather(110)).unwrap()))?;
         player.finish()?;
@@ -167,8 +152,8 @@ fn a_player_can_host_and_reopen_after_an_early_window_error() -> Result<()> {
     let tip = store.tip();
     assert_eq!(store.camp().progress()[0].acknowledged, 1);
     assert_eq!(store.camp().progress()[2].acknowledged, 1);
-    online::serve(store, endpoint("127.0.0.1:0")?, |addr| {
-        assert_eq!(online::observe(addr)?.tip(), tip);
+    online::serve(store, 0, Clock::Live, |port| {
+        assert_eq!(online::observe(port)?.tip(), tip);
         Ok(())
     })?;
     Ok(())

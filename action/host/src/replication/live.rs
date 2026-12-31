@@ -88,7 +88,7 @@ impl Feed {
             .retain_mut(|peer| peer.step(now, scene, false).is_ok());
     }
 
-    pub fn finish(mut self, scene: &dyn Scene) {
+    pub fn finish(&mut self, scene: &dyn Scene) {
         self.peers.retain(|p| p.publisher.is_some());
         let deadline = Instant::now() + self.grace;
         while !self.peers.is_empty() {

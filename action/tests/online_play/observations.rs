@@ -1,7 +1,7 @@
 use super::*;
 use taktvale_action::online::Observer;
 use taktvale_host::replication::{Kind, Subscription, Update};
-use taktvale_settlement::observe::Snapshot;
+use taktvale_settlement::host::{self as settlement, Snapshot};
 
 fn provision(game: &str, seats: &str) -> Scratch {
     let root = Scratch::new();
@@ -91,11 +91,8 @@ fn observation_keys_cannot_play_or_borrow_another_viewpoint() -> io::Result<()> 
         assert_eq!(reader.poll()?.payload_bytes, 0);
     }
     let (_join, mut player) = root.builder(1, &room);
-    assert_eq!(player.replica().cursor(), 0);
-    assert_eq!(
-        player.submit(order(&player, Task::Gather(100)))?.outcome,
-        Outcome::Applied
-    );
+    assert_eq!(player.store().cursor(), 0);
+    assert_eq!(issue(&mut player, Task::Gather(100))?, Outcome::Applied);
     let update = views[0].poll()?;
     assert!(matches!(
         update.update,
@@ -129,8 +126,8 @@ fn killing_a_reader_does_not_report_a_player_failure_or_lose_a_commit() -> io::R
     viewer.interrupt();
 
     let (mut join, mut builder) = root.builder(1, &room);
-    let update = builder.submit(order(&builder, Task::Walk([0, 1])))?;
-    assert_eq!(update.outcome, Outcome::Applied);
+    let walk = order(&builder, Task::Walk([0, 1]));
+    assert_eq!(submit(&mut builder, walk)?, Outcome::Applied);
     drop(builder);
     assert!(join.finish());
     let until = Instant::now() + Duration::from_secs(5);
@@ -167,10 +164,7 @@ fn a_relayed_observer_neither_starts_a_race_nor_occupies_a_builder_slot() -> io:
     assert_eq!(reader.poll()?.payload_bytes, 0);
     let (_b, mut two) = root.builder(2, &room);
     assert!(wait_for(&mut two, 3)?.running());
-    assert_eq!(
-        two.submit(order(&two, Task::Gather(101)))?.outcome,
-        Outcome::Applied
-    );
+    assert_eq!(issue(&mut two, Task::Gather(101))?, Outcome::Applied);
     assert!(reader.poll()?.payload_bytes > 0);
     let previous = reader.view().clone();
     room.relay.as_mut().unwrap().interrupt();
@@ -183,7 +177,7 @@ fn a_relayed_observer_neither_starts_a_race_nor_occupies_a_builder_slot() -> io:
     let expected = {
         let store = Store::open(&root.0.join("world/race"))?;
         assert_eq!(store.tip(), failed["tip"]);
-        Subscription::new(&taktvale_settlement::observe::SCOPE, 2, 256)?.project(&Snapshot {
+        Subscription::new(&settlement::SCOPE, 2, 256)?.project(&Snapshot {
             camp: store.camp(),
             cursor: store.cursor(),
         })?
@@ -245,15 +239,11 @@ fn a_relayed_expedition_publishes_committed_views_without_changing_the_replay() 
     let mut reader = watch(&root, &room, 1, 512)?;
     let mut streams = Vec::new();
     for seat in 1..=2 {
-        let (mut link, addr) = root.connect(&format!("private/player-{seat}"), &room);
-        let log = Log::new(Mission::read(SAMPLE.as_bytes()).unwrap())?;
-        let mut guest = Guest::connect_buffered(log, addr.port(), seat - 1)?;
-        streams.push(thread::spawn(move || -> io::Result<_> {
-            for _ in 0..42 {
-                assert_eq!(guest.advance(None)?.players, 3);
-            }
+        let (mut link, guest) = root.traveler(seat, &room, true);
+        streams.push(thread::spawn(move || {
+            let guest = guest.finish(|_| {})?;
             assert!(link.finish());
-            Ok(guest.log().save())
+            io::Result::Ok(guest.save())
         }));
     }
     last(&mut reader)?;
@@ -263,11 +253,10 @@ fn a_relayed_expedition_publishes_committed_views_without_changing_the_replay() 
     assert_eq!(server["traffic"]["lost"], 0);
     let log = Log::open(&root.0.join("world/emberford"))?;
     for stream in streams {
-        assert_eq!(stream.join().unwrap()?, log.save());
+        assert_eq!(stream.join().unwrap()?, log.recording()?);
     }
     assert_eq!(log.boundary(), 42);
-    let view =
-        Subscription::new(&taktvale_expedition::observe::SCOPE, 1, 512)?.project(log.game())?;
+    let view = Subscription::new(&expedition::SCOPE, 1, 512)?.project(log.game())?;
     assert_eq!(view.phase, reader.view().phase);
     assert_eq!(view.actors, reader.view().actors);
     Ok(())

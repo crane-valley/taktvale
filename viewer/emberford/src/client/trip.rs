@@ -28,8 +28,7 @@ use std::{
     time::Duration,
 };
 use taktvale_expedition::frontier::{
-    self, Button, Commands, Effect, Game, Input, Journal, Kind, Mission, Save, Stage,
-    crew::Recording,
+    self, Button, Commands, Effect, Game, Input, Journal, Kind, Mission, Recording, Save, Stage,
 };
 use taktvale_expedition::hunt::{self, Check, Decision};
 use taktvale_expedition::wilds::feed::View as Herd;

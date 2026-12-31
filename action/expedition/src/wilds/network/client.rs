@@ -1,6 +1,6 @@
 use super::{
-    FINISH, History, JOIN, LIMIT, START, connect, hello, invalid, next, receipt, valid_tip,
-    write_before,
+    FINISH, History, JOIN, LIMIT, START, connect, hello, invalid, next, read_before,
+    read_slice_before, receipt, valid_tip, write_before,
 };
 use crate::wilds::{
     Plan,
@@ -8,7 +8,7 @@ use crate::wilds::{
 };
 use serde_json::{Value, json};
 use std::{io, net::TcpStream, time::Instant};
-use taktvale_host::socket::{TIMEOUT, TURN_BUDGET, address, read_before, read_slice_before};
+use taktvale_host::socket::{TIMEOUT, TURN_BUDGET, address};
 
 pub struct Follow<'a> {
     pub port: u16,

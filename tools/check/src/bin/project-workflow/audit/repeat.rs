@@ -5,6 +5,15 @@ fn program(bin: &Path, name: &str) -> Command {
     Command::new(bin.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
 }
 
+pub(super) fn export(bin: &Path, world: &Path) -> Result<String> {
+    let copy = tempfile::tempdir()?;
+    for name in inventory(world)?.keys() {
+        ensure!(!name.contains('/'), "Unexpected nested world file");
+        fs::copy(world.join(name), copy.path().join(name))?;
+    }
+    recovery::export(program(bin, "taktvale-camp"), copy.path())
+}
+
 pub(super) fn play(
     bin: &Path,
     route: Route,
@@ -67,11 +76,11 @@ pub(super) fn resume(
             0,
         )
     };
-    let after = &recovery["after"];
+    let stored = &recovery["interrupted"];
     let end = &recovery["end"];
-    let first = read(&recovery["before"]["boundary"], &after["boundary"])?;
+    let first = read(&recovery["before"]["boundary"], &stored["boundary"])?;
     ensure!(
-        first["selected"] == recovery["interrupted"] && first["effects"] == recovery["remaining"],
+        first["outcome"] == "selected" && first["selected"] == *stored,
         "Different interruption"
     );
     let advance = |to: &Value| -> Result<()> {
@@ -86,11 +95,9 @@ pub(super) fn resume(
         )?;
         Ok(())
     };
-    recovery::check_ack(&first, false)?;
-    advance(after)?;
-    let suffix = read(&after["boundary"], &end["boundary"])?;
+    let suffix = read(&stored["boundary"], &end["boundary"])?;
     ensure!(
-        suffix["selected"] == *after && suffix["target"] == *end && suffix["outcome"] == "ready",
+        suffix["selected"] == *stored && suffix["target"] == *end && suffix["outcome"] == "ready",
         "Wrong remaining work"
     );
     advance(end)?;
@@ -98,7 +105,7 @@ pub(super) fn resume(
     ensure!(
         last["outcome"] == "selected"
             && last["selected"] == *end
-            && inventory(path)? == inventory(&reference.join("control"))?,
+            && export(bin, path)? == recovery["export_sha256"],
         "Independent recovery differs"
     );
     Ok(suffix["effects"].clone())

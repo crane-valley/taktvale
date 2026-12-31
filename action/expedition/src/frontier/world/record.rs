@@ -18,13 +18,23 @@ struct Placement {
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StoredAnchor {
+pub(crate) struct StoredAnchor {
     region: [i32; 3],
     local: [u32; 3],
 }
 
+impl From<WorldAnchor> for StoredAnchor {
+    fn from(anchor: WorldAnchor) -> Self {
+        let origin = anchor.origin();
+        Self {
+            region: origin.region(),
+            local: origin.local(),
+        }
+    }
+}
+
 impl StoredAnchor {
-    fn checked(&self) -> Result<WorldAnchor> {
+    pub(crate) fn checked(&self) -> Result<WorldAnchor> {
         Position::from_parts(self.region, self.local)
             .map(WorldAnchor::new)
             .map_err(|_| "invalid_anchor")
@@ -64,7 +74,7 @@ pub struct WorldSave {
     digest: String,
 }
 
-fn decimal(text: &str) -> Result<WorldTick> {
+pub(crate) fn decimal(text: &str) -> Result<WorldTick> {
     let value = text.parse::<u64>().map_err(|_| "invalid_world_tick")?;
     if text != value.to_string() {
         return Err("invalid_world_tick");
@@ -159,6 +169,14 @@ impl WorldSave {
         &self.digest
     }
 
+    #[cfg(feature = "host")]
+    pub(crate) fn placement(&self) -> Result<crate::frontier::Placement> {
+        Ok(crate::frontier::Placement {
+            anchor: self.anchor.checked()?,
+            first_tick: decimal(&self.first_tick)?,
+        })
+    }
+
     pub(super) fn replay(
         &self,
         mut observe: impl FnMut(&WorldJournal, Option<&super::Events>) -> Result<()>,
@@ -210,13 +228,9 @@ impl WorldJournal {
     }
 
     pub fn save(&self) -> Result<WorldSave> {
-        let origin = self.anchor.origin();
         let mut saved = WorldSave {
             version: VERSION,
-            anchor: StoredAnchor {
-                region: origin.region(),
-                local: origin.local(),
-            },
+            anchor: self.anchor.into(),
             first_tick: self.first_tick.0.to_string(),
             world_tick: self.world_tick().0.to_string(),
             spans: self.stored_intervals()?,

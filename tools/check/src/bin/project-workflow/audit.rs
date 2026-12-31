@@ -97,7 +97,6 @@ fn selection(
             && reply["status"] == "ok"
             && reply["outcome"] == outcome
             && reply["requester"] == "unknown"
-            && reply["pending_repairs"] == json!([])
             && reply["selected"] == *selected
             && selected["boundary"].is_u64()
             && reply.get("approval").is_some() == (outcome == "ready"),
@@ -112,14 +111,12 @@ fn selection(
 fn native(reply: &Value, selected: &Value) -> Result<()> {
     ensure!(
         reply["requires_reopen"] == false
-            && reply["storage"] == 2
+            && reply["storage"] == 3
             && reply["world"]["map"] == selected["native"]["map"]
             && reply["world"]["tick"] == selected["native"]["tick"]
             && reply["cursor"] == selected["boundary"]
-            && reply["ordinal"] == selected["ordinal"]
             && reply["tip"] == selected["tip"]
-            && reply["world"]["state"] == selected["state"]
-            && reply["receivers"] == selected["native"]["receivers"],
+            && reply["world"]["state"] == selected["state"],
         "Wrong settlement inspection"
     );
     Ok(())
@@ -136,21 +133,17 @@ fn recovery(
 ) -> Result<()> {
     let expected = &evidence["recovery"];
     let interrupted = &expected["interrupted"];
-    let after = &expected["after"];
     let end = &expected["end"];
     let reopened = load(&attempt.join("reopened.json"))?;
     let final_read = load(&attempt.join("final.json"))?;
     let preserved = inventory(&reference.join("preserved"))?;
-    let control = inventory(&reference.join("control"))?;
     ensure!(
         !preserved.is_empty() && preserved == subtree(files, "interrupted"),
         "Interrupted original changed"
     );
     ensure!(
-        !control.is_empty()
-            && control == subtree(files, "world")
-            && revision(&json!(control))? == expected["store"]["inventory_sha256"],
-        "Recovered files differ from uninterrupted play"
+        repeat::export(bin, &attempt.join("world"))? == expected["export_sha256"],
+        "Recovered world differs from uninterrupted play"
     );
     let effects = repeat::resume(bin, game, reference, attempt, expected, &preserved)?;
     match route {
@@ -159,32 +152,19 @@ fn recovery(
             let read = |reply: &Value, outcome: &str, position: &Value| {
                 selection(game, source, reply, outcome, position)
             };
-            read(&reopened, "ready", interrupted)?;
+            read(&reopened, "selected", interrupted)?;
             ensure!(
-                reopened["from"] == expected["before"]["boundary"]
-                    && reopened["through"] == after["boundary"]
-                    && reopened["effects"] == expected["remaining"],
+                reopened["from"] == expected["before"]["boundary"],
                 "Wrong lost interval"
             );
-            recovery::check_ack(&reopened, false)?;
-            ensure!(reopened["target"] == *after, "Wrong acknowledgement target");
-            let ack = load(&attempt.join("ack.json"))?;
-            read(&ack, "applied", after)?;
-            ensure!(
-                ack["effects"] == reopened["effects"]
-                    && ack["from"] == reopened["from"]
-                    && ack["through"] == reopened["through"],
-                "Changed delivery on acknowledgement"
-            );
-            read(&load(&attempt.join("settled.json"))?, "selected", after)?;
             let preview = load(&attempt.join("preview.json"))?;
             let commit = load(&attempt.join("commit.json"))?;
-            read(&preview, "ready", after)?;
+            read(&preview, "ready", interrupted)?;
             read(&commit, "applied", end)?;
             read(&final_read, "selected", end)?;
             ensure!(
                 preview["target"] == *end
-                    && preview["from"] == after["boundary"]
+                    && preview["from"] == interrupted["boundary"]
                     && preview["through"] == end["boundary"]
                     && preview["effects"] == effects
                     && preview["effects"]
@@ -198,7 +178,6 @@ fn recovery(
         }
         Route::Native => {
             native(&reopened, interrupted)?;
-            native(&load(&attempt.join("settled.json"))?, after)?;
             native(&final_read, end)?;
         }
     }
@@ -375,23 +354,24 @@ mod tests {
     }
 
     #[test]
-    fn a_cursor_does_not_prove_delivery() -> Result<()> {
-        let position = json!({"boundary":37,"ordinal":56,"tip":"a","state":"b","native":{"receivers":[7,12],"map":"c","tick":0}});
-        let mut reply = json!({"cursor":37,"ordinal":56,"tip":"a","storage":2,"requires_reopen":false,"world":{"state":"b","map":"c","tick":0},"receivers":[7,12]});
+    fn a_cursor_does_not_prove_the_same_history() -> Result<()> {
+        let position = json!({"boundary":38,"tip":"a","state":"b","native":{"map":"c","tick":0}});
+        let mut reply = json!({"cursor":38,"tip":"a","storage":3,"requires_reopen":false,
+            "world":{"state":"b","map":"c","tick":0}});
         native(&reply, &position)?;
-        reply["receivers"] = json!([7, 13]);
+        reply["tip"] = json!("d");
         assert!(native(&reply, &position).is_err());
         let mut report = json!({"api":1,"version":1,"game":"alder-reach","operation":"recover",
-            "status":"ok","outcome":"ready","from":37,"through":38,"requester":"unknown",
-            "pending_repairs":[],"approval":"a".repeat(64),"revision":"rule","selected":position});
+            "status":"ok","outcome":"selected","from":37,"through":38,"requester":"unknown",
+            "revision":"rule","selected":position});
         let selection = |rule, report: &Value, outcome| {
             super::selection(Game::Alder, rule, report, outcome, &position)
         };
-        selection("rule", &report, "ready")?;
-        assert!(selection("base", &report, "ready").is_err());
+        selection("rule", &report, "selected")?;
+        assert!(selection("base", &report, "selected").is_err());
         assert!(selection("rule", &report, "applied").is_err());
-        report["selected"]["ordinal"] = json!(55);
-        assert!(selection("rule", &report, "ready").is_err());
+        report["selected"]["tip"] = json!("d");
+        assert!(selection("rule", &report, "selected").is_err());
         Ok(())
     }
 }

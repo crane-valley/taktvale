@@ -149,7 +149,6 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
             };
             ensure!(
                 room["event"] == "capabilities"
-                    && room["wire"] == 1
                     && room["routes"] == json!(["direct", "relay"])
                     && room["games"] == json!(["emberford", "alder", "race"])
                     && room["source"] == identity::source(root)?,

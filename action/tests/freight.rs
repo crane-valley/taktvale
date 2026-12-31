@@ -11,7 +11,9 @@ use taktvale_action::freight::{delivery, provision};
 use taktvale_expedition::frontier::campaign::{Book, Progress, outline};
 use taktvale_host::publication::faults::{Contents, contents};
 use taktvale_settlement::{
-    FIRST_BUILDING, Input, Item, Key, Request, Status, Task, brief::Brief, store::Store,
+    FIRST_BUILDING, Input, Item, Key, Request, Status, Task,
+    brief::Brief,
+    host::{Depot, Store, Village, found},
 };
 
 const QUAY: &[u8] = include_bytes!("../settlement/content/copper-quay.json");
@@ -52,7 +54,7 @@ fn village(root: &Scratch) -> Store {
         let seed = Scratch::new();
         let product = Brief::read(QUAY).unwrap().compose().unwrap();
         let plan = product.plan;
-        let mut store = Store::create(&seed.path(), plan.map.clone()).unwrap();
+        let mut store = found(&plan.map).unwrap().create(&seed.path()).unwrap();
         store.run_plan(&plan, plan.inputs.len()).unwrap();
         assert_eq!(store.camp().digest(), product.state);
         drop(store);
@@ -239,7 +241,10 @@ fn stock_can_be_taken_after_moving_the_closed_world() {
     let file = root.path().with_file_name("closed.tvc");
     s.export(&file).unwrap();
     let new_root = Scratch::new();
-    let mut other = Store::import(&file, &new_root.path()).unwrap();
+    let mut other = Store::import(&file)
+        .unwrap()
+        .create(&new_root.path())
+        .unwrap();
     assert_eq!(s.tip(), other.tip());
     assert!(matches!(
         delivery(&other, &book, &paid),

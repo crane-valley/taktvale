@@ -5,10 +5,11 @@ use std::{
     sync::mpsc,
     thread,
 };
+use taktvale_host::{publication, replication::DEFAULT_GRACE, socket::port};
 use taktvale_settlement::{
     Task,
     brief::{Brief, EXAMPLE},
-    store::session::{Client, Clock, Guide, Role, Server, endpoint},
+    host::{Clock, Guest, Host, Role, Tour},
 };
 
 fn brief(data: &[u8]) -> Result<Plan> {
@@ -34,11 +35,11 @@ fn emit(value: Value) -> Result<()> {
     Ok(())
 }
 pub(super) fn serve(args: &[String]) -> Result<Value> {
-    const USAGE: &str = "Expected serve WORLD ADDRESS [--guided|--race] [--observe PORT] [--record NEW_PLAN [--from SOURCE]]";
+    const USAGE: &str =
+        "Expected serve WORLD ADDRESS [--guided|--race] [--observe PORT] [--record NEW_PLAN]";
     let [root, addr, flags @ ..] = args else {
         return Err(USAGE.into());
     };
-    let addr = endpoint(addr)?;
     let (clock, flags) = match flags {
         [mode, tail @ ..] if mode == "--guided" => (Clock::Guided, tail),
         [mode, tail @ ..] if mode == "--race" => (Clock::Race, tail),
@@ -49,43 +50,21 @@ pub(super) fn serve(args: &[String]) -> Result<Value> {
         _ => (None, flags),
     };
     let store = Store::open(Path::new(root))?;
-    let recording = match flags {
+    let record = match flags {
         [] => None,
-        [key, path, from @ ..] if key == "--record" => {
-            let path = Path::new(path);
-            if path.try_exists()? {
+        [key, path] if key == "--record" => {
+            if Path::new(path).try_exists()? {
                 return Err("Choose a new recording file".into());
             }
-            let parent = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."))
-                .canonicalize()?;
-            if parent.starts_with(Path::new(root).canonicalize()?) || !parent.is_dir() {
-                return Err("Choose a recording path outside the settlement".into());
-            }
-            let plan = match from {
-                [] if store.cursor() == 0 => Plan {
-                    map: store.camp().map().clone(),
-                    inputs: vec![],
-                },
-                [flag, rest @ ..] if flag == "--from" => source(rest)?,
-                _ => return Err("Provide the existing plan prefix with --from SOURCE".into()),
-            };
-            Some((path, plan))
+            store.plan()?;
+            Some(Path::new(path))
         }
         _ => return Err(USAGE.into()),
     };
-    let mut server = Server::bind(store, addr, clock)?;
+    let mut host = Host::listen(store, port(addr)?, clock)?;
     let observations = observe
-        .map(|port| server.enable_observations(port, taktvale_host::replication::DEFAULT_GRACE))
+        .map(|port| host.observe(port, DEFAULT_GRACE))
         .transpose()?;
-    let output = if let Some((path, plan)) = recording {
-        server.record(plan)?;
-        Some(path)
-    } else {
-        None
-    };
     let (tx, rx) = mpsc::sync_channel(1);
     thread::Builder::new()
         .name("settlement-console".into())
@@ -102,17 +81,18 @@ pub(super) fn serve(args: &[String]) -> Result<Value> {
                 }
             }
         })?;
-    server.prepare()?;
-    let mut ready = json!({"version":1,"listening":server.local_addr()?.to_string(),"clock":clock,"cursor":server.store().cursor(),"tip":server.store().tip()});
+    let listening = format!("127.0.0.1:{}", host.port()?);
+    let mut ready = json!({"version":1,"listening":listening,"clock":clock,"cursor":host.store().cursor(),"tip":host.store().tip()});
     if let Some(port) = observations {
         ready["observations_port"] = json!(port);
     }
     emit(ready)?;
-    server.run(|| rx.try_recv().is_ok())?;
-    if let Some(path) = output {
-        server.export_recording(path)?;
+    host.run(|| rx.try_recv().is_ok())?;
+    let (store, _) = host.finish()?;
+    if let (Some(path), Some(files)) = (record, store.files()) {
+        publication::export(files, path, &serde_json::to_vec(&store.plan()?)?)?;
     }
-    Ok(server.store().view())
+    Ok(store.view())
 }
 
 #[derive(Deserialize)]
@@ -127,9 +107,9 @@ pub(super) fn join(args: &[String]) -> Result<Value> {
         return Err("Expected join ADDRESS 1|2|3|4|watch|director".into());
     };
     let role = Role::parse(seat)?;
-    let mut peer = Client::join(endpoint(addr)?, role)?;
+    let mut peer = Guest::join(port(addr)?, role, &mut None, || false)?;
     emit(
-        json!({"version":1,"role":role,"clock":peer.clock(),"update":peer.joined,"current":peer.replica().view()}),
+        json!({"version":1,"role":role,"clock":peer.clock(),"race":peer.race(),"current":peer.store().view()}),
     )?;
     let mut input = io::stdin().lock();
     loop {
@@ -142,7 +122,7 @@ pub(super) fn join(args: &[String]) -> Result<Value> {
             return Err("Expected a command of at most 4096 bytes".into());
         }
         let update = match serde_json::from_slice(&buf)? {
-            Operation::Poll(name) if name == "sync" => peer.sync()?,
+            Operation::Poll(name) if name == "sync" => peer.request(None)?,
             Operation::Poll(name) if name == "leave" => break,
             Operation::Poll(_) => return Err("Expected sync or leave".into()),
             Operation::Order { task } => {
@@ -150,17 +130,16 @@ pub(super) fn join(args: &[String]) -> Result<Value> {
                     return Err("Choose a builder to use a task".into());
                 };
                 let order = peer
-                    .replica()
                     .camp()
                     .next(id, task)
                     .ok_or("Wait for the pending order")?;
-                peer.submit(Input::Issue(order))?
+                peer.request(Some(Input::Issue(order)))?
             }
-            Operation::Submit(input) => peer.submit(input)?,
+            Operation::Submit(input) => peer.request(Some(input))?,
         };
-        emit(json!({"version":1,"role":role,"update":update,"current":peer.replica().view()}))?;
+        emit(json!({"version":1,"role":role,"update":update,"current":peer.store().view()}))?;
     }
-    Ok(json!({"left":role,"cursor":peer.replica().cursor(),"tip":peer.replica().tip()}))
+    Ok(json!({"left":role,"cursor":peer.store().cursor(),"tip":peer.store().tip()}))
 }
 pub(super) fn tour(args: &[String]) -> Result<Value> {
     let [addr, stop, source_args @ ..] = args else {
@@ -172,6 +151,6 @@ pub(super) fn tour(args: &[String]) -> Result<Value> {
     } else {
         stop.parse()?
     };
-    let report = Guide::join(endpoint(addr)?)?.run(&plan, end)?;
+    let report = Tour::play(port(addr)?, &plan, end)?;
     Ok(serde_json::to_value(report)?)
 }

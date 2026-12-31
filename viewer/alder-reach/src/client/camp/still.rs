@@ -131,8 +131,8 @@ pub fn run(look: Look, args: &[String]) -> Result<()> {
                 .first()
                 .map(|s| CameraPlan::read(Path::new(s)))
                 .transpose()?;
-            let snapshot = crate::online::observe(addr)?;
-            let position = json!({"ordinal":snapshot.revision(),"tip":snapshot.tip()});
+            let snapshot = crate::online::observe(taktvale_host::socket::port(addr)?)?;
+            let position = json!({"tip":snapshot.tip()});
             save(
                 Village::new(snapshot.camp().clone(), snapshot.cursor(), look),
                 Path::new(path),

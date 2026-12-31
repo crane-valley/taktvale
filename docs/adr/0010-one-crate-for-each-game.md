@@ -82,9 +82,11 @@ silently get the host. Option 2 repeats one dependency set in six locks.
 - Good, because a third game adds a crate and no branch in the shared ones.
 - Bad, because rooms from before this change cannot be joined. The digest changed.
 - Bad, because the digest still covers the whole workspace with its one lock. A
-  change to a tool or to the other game still separates two rooms. An identity
-  from the rules and the protocol version has to replace it.
-- Bad, because both games still have a host and a store of their own.
+  change to a tool or to the other game still separates two rooms.
+  [ADR 0011](0011-one-journal-and-one-host.md) replaces it with an identity from
+  the rules and the protocol version.
+- Bad, because both games still have a host and a store of their own. ADR 0011
+  joins them.
 - Bad, because `cargo test` in `action` runs the root package only. Use
   `--workspace`.
 - Bad, because `cargo test --workspace` enables `host` everywhere. CI checks both

@@ -125,6 +125,7 @@ impl Save {
     }
 }
 
+#[derive(Clone)]
 pub struct Journal {
     game: Game,
     lanes: [String; 4],

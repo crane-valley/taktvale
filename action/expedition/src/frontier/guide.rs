@@ -6,9 +6,11 @@ use std::{
 
 pub const NAV_BUDGET: u32 = 32768;
 
+#[derive(Clone)]
 pub(super) struct Route {
     pub jobs: Vec<Job>,
 }
+#[derive(Clone)]
 pub(super) struct Job {
     pub site: usize,
     pub points: Vec<Coord>,

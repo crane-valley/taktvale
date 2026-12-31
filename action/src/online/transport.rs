@@ -12,8 +12,7 @@ use std::{
 
 pub(super) const HANDSHAKE: Duration = Duration::from_secs(6);
 pub(super) const LAUNCH: Duration = Duration::from_secs(20);
-// An early player may be silent for the entire lobby and replay budget.
-const IDLE: Duration = taktvale_expedition::frontier::crew::FIRST_REPLY.saturating_add(STALLED);
+const IDLE: Duration = Duration::from_secs(40);
 const STALLED: Duration = Duration::from_secs(12);
 const READY: u8 = 1;
 const BUF: usize = 16 * 1024;
@@ -263,7 +262,7 @@ pub(super) fn play(
 fn bridge(secure: impl Side, local: TcpStream) -> io::Result<()> {
     local.set_nodelay(true)?;
     local.set_nonblocking(true)?;
-    pump(secure, local, || false)
+    pump(secure, Local(local), || false)
 }
 
 pub(super) fn pair(
@@ -283,7 +282,38 @@ pub(super) fn pair(
 trait Side: Read + Write {
     fn close(&mut self);
 }
-impl Side for TcpStream {
+
+// A game that closes with unread news resets this connection. That is its
+// normal end, and what is still on the way to it has no reader.
+struct Local(TcpStream);
+impl Local {
+    fn ended(err: &io::Error) -> bool {
+        matches!(
+            err.kind(),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+        )
+    }
+}
+impl Read for Local {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(buf) {
+            Err(e) if Self::ended(&e) => Ok(0),
+            result => result,
+        }
+    }
+}
+impl Write for Local {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.0.write(buf) {
+            Err(e) if Self::ended(&e) => Ok(buf.len()),
+            result => result,
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+impl Side for Local {
     fn close(&mut self) {}
 }
 impl<T: Read + Write> Side for StreamOwned<ClientConnection, T> {

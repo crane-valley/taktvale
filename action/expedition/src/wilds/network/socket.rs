@@ -1,10 +1,13 @@
 use super::{HELLO, Totals};
 use std::{
-    io::{self, IoSlice, Write},
+    io::{self, ErrorKind, IoSlice, Read, Write},
     net::TcpStream,
     time::{Duration, Instant},
 };
-use taktvale_host::socket::{TURN_BUDGET, configure};
+use taktvale_host::{
+    invalid,
+    socket::{TIMEOUT, TURN_BUDGET},
+};
 
 pub(super) const JOIN: Duration = Duration::from_secs(30);
 pub(super) const ACK: usize = 37;
@@ -24,8 +27,51 @@ impl Totals {
 }
 
 pub(super) fn connect(socket: &TcpStream) -> io::Result<()> {
-    configure(socket)?;
+    socket.set_nonblocking(false)?;
+    socket.set_nodelay(true)?;
+    socket.set_read_timeout(Some(TIMEOUT))?;
     socket.set_write_timeout(Some(TURN_BUDGET))
+}
+
+pub(super) fn read_before<const N: usize>(
+    stream: &mut TcpStream,
+    end: Instant,
+) -> io::Result<[u8; N]> {
+    let mut packet = [0; N];
+    read_slice_before(stream, end, &mut packet)?;
+    Ok(packet)
+}
+
+pub(super) fn read_slice_before(
+    stream: &mut TcpStream,
+    end: Instant,
+    packet: &mut [u8],
+) -> io::Result<()> {
+    let mut read = 0;
+    let mut queued_only = false;
+    while read < packet.len() {
+        // All seats share one deadline. Later seats can still have a complete
+        // input in their socket buffers after a silent peer exhausted it.
+        if let Some(left) = end
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+        {
+            stream.set_read_timeout(Some(left))?;
+        } else if !queued_only {
+            stream.set_nonblocking(true)?;
+            queued_only = true;
+        }
+        match stream.read(&mut packet[read..]) {
+            Ok(0) => return Err(invalid("Guest closed before submitting a turn")),
+            Ok(n) => read += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted && !queued_only => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    if queued_only {
+        stream.set_nonblocking(false)?
+    }
+    Ok(())
 }
 
 pub(super) fn write_before(stream: &mut TcpStream, bytes: &[u8], end: Instant) -> io::Result<()> {
