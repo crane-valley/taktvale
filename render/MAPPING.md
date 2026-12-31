@@ -159,6 +159,10 @@ create_transients, with span and on_tile
 - Vulkan: buffers and images of the backend never share a block of memory, so
   bufferImageGranularity, 131072 in the profile, never matters.
 - Metal: MTLHeap of placement type. on_tile: storageMode memoryless.
+- D3D12 and Vulkan free first what finished submissions left. If the memory is
+  still short, they wait for the GPU and try once more. Vulkan keeps what was
+  destroyed between an adopt and the next submission until that one is done, so
+  the second try does not gain that memory.
 - Only the backend knows sizes and alignments, so it places. Only the graph
   knows the order of uses, so it is told who shares. gpu::place does the
   arithmetic for all backends.
@@ -185,10 +189,15 @@ create_*, write_*, finish, ready, adopt
   memory on the copy queue. finish signals a fence. adopt lets the direct queue
   wait for it if ready was false. The resources decay to COMMON on the copy
   queue and get their final state in the next submission.
+- D3D12: a dropped loader does not wait for its copies. It leaves its allocator,
+  list and staging memory to the next one. The device keeps one idle set, which
+  is 32 MiB, and waits for the last copy when it closes. Loaders that follow each
+  other share three sets, and the next one waits for the oldest copy.
 - Vulkan: its own command pool. finish releases ownership to the graphics queue
   family and signals a semaphore. The next submission waits for it at the
   transfer stage, acquires, and moves the image to its layout. With one queue
-  family there is no transfer of ownership, only the second barrier.
+  family there is no transfer of ownership, only the second barrier. A dropped
+  loader waits for its copies and keeps nothing.
 - A loader takes neither depth nor multisampled textures: a Vulkan queue that
   only copies may refuse them.
 - Metal: its own command queue with a blit encoder and an MTLSharedEvent.
@@ -449,6 +458,9 @@ copies, write_buffer, write_texture, copy_texture
   Limits::upload_bytes. This number is ours, no API has one.
 - Copies are a pass of their own because D3D12, Vulkan and Metal all refuse them
   inside a render pass.
+- An image counts as written once the copies of one pass cover all of it. null
+  checks it. Graph::copy_into is for such a pass, Graph::copy_part_into for one
+  that leaves a part as it was.
 
 read_texture, read_buffer, Device::read
 - D3D12: a READBACK heap. Vulkan: host-visible, cached memory. Metal: shared

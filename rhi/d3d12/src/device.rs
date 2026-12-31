@@ -19,7 +19,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicU32, AtomicUsize, Ordering},
     },
     thread,
 };
@@ -246,6 +246,7 @@ impl Direct3d12 {
             copied: Shared(fence()?),
             last_copy: Mutex::new(0),
             dropped: Mutex::default(),
+            sheets: Mutex::default(),
             made: if marks.is_some() { 6 } else { 4 }.into(),
             marks,
         });
@@ -500,7 +501,8 @@ impl Direct3d12 {
                 Garbage::Depths(at, n) => self.depths.places.give(at, n),
             }
         }
-        lock(&self.core.dropped).retain(|d| d.0 > copied)
+        lock(&self.core.dropped).retain(|d| d.0 > copied);
+        self.core.trim()
     }
     fn forget(&mut self, g: Garbage) {
         self.garbage.push((self.last, self.adopted, g))
@@ -579,6 +581,7 @@ impl Device for Direct3d12 {
         self.picture(resource, desc, D3D12_RESOURCE_STATE_COMMON)
     }
     fn create_transients(&mut self, descs: &[TransientDesc]) -> Result<Vec<Transient>> {
+        self.collect();
         let drawn = |d: &TextureDesc| d.uses.intersects(TextureUse::COLOR | TextureUse::DEPTH);
         let mut footprints = vec![];
         for d in descs {
@@ -607,8 +610,15 @@ impl Device for Direct3d12 {
             } else {
                 D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT
             } as u64;
-            let heap = self.core.heap(size.next_multiple_of(align), align, flags)?;
-            heaps.push((class, Arc::new(Shared(heap))))
+            let size = size.next_multiple_of(align);
+            let heap = match self.core.heap(size, align, flags) {
+                Err(Error::OutOfMemory(_)) => {
+                    self.wait_idle()?;
+                    self.core.heap(size, align, flags)
+                }
+                made => made,
+            };
+            heaps.push((class, Arc::new(Shared(heap?))))
         }
         let mut out = vec![];
         for (i, d) in descs.iter().enumerate() {
@@ -788,26 +798,30 @@ impl Device for Direct3d12 {
             .collect::<Result<Vec<_>>>()?;
         let work: Vec<_> = descs.iter().zip(&roots).collect();
         let threads = thread::available_parallelism().map_or(1, |n| n.get());
-        let core = &*self.core;
-        let made = thread::scope(|s| {
-            let parts: Vec<_> = work
-                .chunks(work.len().div_ceil(threads).max(1))
-                .map(|part| {
-                    s.spawn(move || {
-                        let make = |(d, root): &(&PipelineDesc, &Shared<_>)| {
-                            pipeline::graphics(core, &root.0, d).map(Shared)
-                        };
-                        part.iter().map(make).collect::<Result<Vec<_>>>()
-                    })
-                })
-                .collect();
-            let joined = parts
+        let next = AtomicUsize::new(0);
+        let (core, work, next) = (&*self.core, &work, &next);
+        let make = move || {
+            let mut own = vec![];
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((d, root)) = work.get(i) else {
+                    return own;
+                };
+                own.push((i, pipeline::graphics(core, &root.0, d).map(Shared)))
+            }
+        };
+        let mut made = thread::scope(|s| {
+            let workers = (0..threads.min(work.len())).map(|_| s.spawn(make));
+            let workers: Vec<_> = workers.collect();
+            let joined = workers
                 .into_iter()
-                .map(|p| p.join().expect("a pipeline thread panicked"));
-            joined.collect::<Result<Vec<_>>>()
-        })?;
+                .flat_map(|w| w.join().expect("a pipeline thread panicked"));
+            joined.collect::<Vec<_>>()
+        });
+        made.sort_by_key(|m| m.0);
+        let made: Result<Vec<_>> = made.into_iter().map(|m| m.1).collect();
+        let entries = descs.iter().zip(made?);
         self.created.pipelines += descs.len() as u64;
-        let entries = descs.iter().zip(made.into_iter().flatten());
         Ok(entries
             .map(|(d, state)| {
                 self.pipelines.insert(PipelineEntry {
@@ -965,6 +979,9 @@ impl Device for Direct3d12 {
     }
     fn wait_idle(&mut self) -> Result<()> {
         self.wait_for(self.last)?;
+        let last = *lock(&self.core.last_copy);
+        let copied = self.core.wait_for_copies(last);
+        copied.map_err(|e| self.core.fault("wait", e))?;
         self.collect();
         Ok(())
     }

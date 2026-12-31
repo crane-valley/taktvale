@@ -9,7 +9,7 @@ use crate::{
 use std::result::Result;
 use taktvale_client::{
     Failure,
-    frame::{Clear, Graph, Ledger, PassId, Plan, TextureInfo},
+    frame::{Blob, Clear, Graph, Ledger, PassId, Plan, TextureInfo},
 };
 
 pub const DEPTH: Format = Format::D32Float;
@@ -146,8 +146,19 @@ pub struct Passes {
     pub window: Option<PassId>,
 }
 
+#[derive(Clone, Copy)]
+pub struct Blobs {
+    pub joints: Blob,
+    pub tiles: Blob,
+    pub posed: Blob,
+    pub actors: Blob,
+    pub puffs: Blob,
+    pub marks: Blob,
+}
+
 pub struct Course {
     pub plan: Plan,
+    pub blobs: Blobs,
     pub passes: Passes,
     pub sun_map: Texture,
     pub scene: Option<Texture>,
@@ -252,6 +263,14 @@ pub fn course(
     let scene = shown.map(|(_, scene)| plan.texture(scene, 0)).transpose()?;
     Ok(Course {
         plan,
+        blobs: Blobs {
+            joints,
+            tiles,
+            posed,
+            actors,
+            puffs,
+            marks,
+        },
         passes: Passes {
             upload,
             air: air_pass,

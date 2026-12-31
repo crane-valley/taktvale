@@ -1,5 +1,5 @@
 use crate::{
-    Clear, Fault, Frame, Graph, Image, Ledger, Part, PassId, Plan, Result, Scope, Submitted,
+    Blob, Clear, Fault, Frame, Graph, Image, Ledger, Part, PassId, Plan, Result, Scope, Submitted,
     TextureInfo,
 };
 use std::{sync::Barrier as Meet, thread};
@@ -711,6 +711,25 @@ fn a_missing_surface_skips_only_the_passes_that_draw_into_it() {
 }
 
 #[test]
+fn a_surface_is_renewed_after_a_try_that_failed() {
+    let mut d = device(false);
+    let surface = d.create_surface(Format::Rgba8Unorm, HDR.size).unwrap();
+    let mut g = Graph::new();
+    let a = g.raster("s", "a");
+    let screen = g.surface("screen", surface, d.surface(surface).unwrap());
+    let depth = g.transient("depth", DEPTH);
+    g.color(a, screen, BLACK);
+    g.depth(a, depth, 0, Load::Clear(0.));
+    let mut p = Player::new(&mut d, g, Ledger::default(), &[]).unwrap();
+    d.resize_surface(surface, [32, 32]).unwrap();
+    assert!(p.plan.renew_surface(&mut d).is_err());
+    d.resize_surface(surface, HDR.size).unwrap();
+    p.plan.renew_surface(&mut d).unwrap();
+    let frame = p.plan.frame();
+    p.play(&mut d, frame).unwrap();
+}
+
+#[test]
 fn a_cut_never_parts_the_passes_of_a_surface() {
     let mut d = device(false);
     let surface = d.create_surface(Format::Rgba8Unorm, HDR.size).unwrap();
@@ -864,6 +883,98 @@ fn copies_and_a_part_of_a_target() {
             2
         )
     }
+}
+
+#[test]
+fn copies_into_a_part_keep_what_was_there() {
+    let mut d = device(false);
+    let uses = TextureUse::COLOR | TextureUse::COPY_TARGET;
+    let desc = TextureDesc::flat("kept", HDR.format, HDR.size, uses);
+    for drawn in [true, false] {
+        let texture = d.create_texture(&desc).unwrap();
+        let mut ledger = Ledger::default();
+        ledger.add_texture(texture, &desc);
+        let mut g = Graph::new();
+        let mut kept = g.kept(texture, &desc, Some(Clear::Color([0.; 4])));
+        if drawn {
+            let draw = g.raster("s", "draw");
+            kept = g.color(draw, kept, BLACK)
+        }
+        let patch = g.copies("s", "patch");
+        g.copy_part_into(patch, kept);
+        let mut p = Player::new(&mut d, g, ledger, &[]).unwrap();
+        let frame = p.plan.frame();
+        p.play(&mut d, frame).unwrap();
+        let f = d.take_frames().pop().unwrap();
+        let stored: Vec<u64> = f.passes.iter().map(|p| p.stored).collect();
+        assert_eq!(stored, [64 * 32 * 8, 0])
+    }
+}
+
+#[test]
+fn a_larger_buffer_takes_the_place_of_the_old_one() {
+    let mut d = device(false);
+    let make = |d: &mut NullDevice, ledger: &mut Ledger, size| {
+        let desc = BufferDesc {
+            name: "rows",
+            size,
+            uses: BufferUse::VERTEX | BufferUse::COPY_TARGET,
+        };
+        let buffer = d.create_buffer(&desc).unwrap();
+        ledger.add_buffer(buffer);
+        buffer
+    };
+    let mut ledger = Ledger::default();
+    let small = make(&mut d, &mut ledger, 64);
+    let mut g = Graph::new();
+    let (load, draw) = (g.copies("s", "load"), g.raster("s", "draw"));
+    let rows = g.buffer("rows", small);
+    let rows = g.write_buffer(load, rows);
+    g.read_buffer(draw, rows, Access::VERTEX);
+    let (before, now) = g.history("h", HDR);
+    g.color(draw, now, Load::Undefined);
+    g.sample(draw, before, Stages::FRAGMENT);
+    let reads = [(draw, before, Stages::FRAGMENT)];
+    let mut p = Player::new(&mut d, g, ledger, &reads).unwrap();
+    let play = |p: &mut Player, d: &mut NullDevice| {
+        for _ in 0..2 {
+            let frame = p.plan.frame();
+            p.play(d, frame).unwrap();
+        }
+    };
+    play(&mut p, &mut d);
+
+    let large = make(&mut d, &mut p.ledger, 128);
+    p.plan.replace_buffer(rows, large).unwrap();
+    p.ledger.forget_buffer(small);
+    d.destroy_buffer(small).unwrap();
+    assert!(p.plan.has_history());
+    play(&mut p, &mut d);
+
+    for resource in [now.resource, 99] {
+        let blob = Blob { resource, ..rows };
+        let refused = p.plan.replace_buffer(blob, large);
+        assert!(matches!(refused, Err(Fault::Misuse(_))))
+    }
+}
+
+#[test]
+fn a_plan_that_lost_a_texture_destroys_the_rest() {
+    let mut d = device(false);
+    let mut g = Graph::new();
+    let a = g.raster("s", "a");
+    let (before, now) = g.history("h", HDR);
+    g.color(a, now, BLACK);
+    g.sample(a, before, Stages::FRAGMENT);
+    let plan = Plan::compile(g, &mut d).unwrap();
+    d.destroy_texture(plan.texture(now, 0).unwrap()).unwrap();
+    assert!(matches!(
+        plan.destroy(&mut d),
+        Err(Fault::Device(Error::Stale(_)))
+    ));
+    d.record().unwrap().submit([]).unwrap();
+    d.wait_idle().unwrap();
+    assert_eq!(d.bytes(), 0)
 }
 
 #[test]

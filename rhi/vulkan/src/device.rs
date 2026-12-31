@@ -523,6 +523,7 @@ impl Device for Vulkan {
         Ok(self.picture(image, desc))
     }
     fn create_transients(&mut self, descs: &[TransientDesc]) -> Result<Vec<Transient>> {
+        self.collect()?;
         let attached = TextureUse::COLOR | TextureUse::DEPTH | TextureUse::PIXEL_INPUT;
         let lazy = self.gpu.known.lazy;
         let (mut images, mut footprints) = (vec![], vec![]);
@@ -555,7 +556,14 @@ impl Device for Vulkan {
         for &(kind, size) in &placement.sizes {
             let same = footprints.iter().filter(|f| f.class == kind);
             let align = same.map(|f| f.align).max().unwrap_or(1);
-            heaps.push((kind, Arc::new(Heap::new(&self.gpu, kind, size, align)?)))
+            let heap = match Heap::new(&self.gpu, kind, size, align) {
+                Err(Error::OutOfMemory(_)) => {
+                    self.wait_idle()?;
+                    Heap::new(&self.gpu, kind, size, align)
+                }
+                made => made,
+            };
+            heaps.push((kind, Arc::new(heap?)))
         }
         let mut out = vec![];
         for (i, (d, mut image)) in descs.iter().zip(images).enumerate() {

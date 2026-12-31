@@ -95,17 +95,17 @@ fn screen<'w, G: Game>(window: Window<'w>, g: &G, land: JoinHandle<Land>) -> Res
     let look = g.desk().look;
     let mut land = Some(land);
     let open = move || -> Result<_, Failure> {
-        // Only the device keeps the land, so a lost one has it built again.
-        let land = match land.take() {
-            Some(land) => land.join().map_err(|_| "Unable to build the land")?,
-            None => G::land(look.lean),
-        };
         let mut device = Direct3d12::open(options(look))?;
         let desc = SurfaceDesc {
             formats: &[Format::Bgra8Srgb, Format::Rgba8Srgb],
             pace: Pace::Display,
         };
         let surface = device.create_surface(&window, &desc)?;
+        // Only the device keeps the land, so a lost one has it built again.
+        let land = match land.take() {
+            Some(land) => land.join().map_err(|_| "Unable to build the land")?,
+            None => G::land(look.lean),
+        };
         let content = Gpu::new(&mut device, surface, &land, look)?;
         Ok(Open {
             device,
