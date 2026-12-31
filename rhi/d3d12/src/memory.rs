@@ -1,4 +1,4 @@
-use super::{Shared, fault, format::formats};
+use super::{Shared, fault, format::formats, loader::Sheet};
 use crate::platform::Platform;
 use std::sync::{
     Mutex, MutexGuard, PoisonError,
@@ -28,7 +28,16 @@ pub struct Core {
     pub last_copy: Mutex<u64>,
     /// Batches that were dropped before their copies were done.
     pub dropped: Mutex<Vec<(u64, Vec<Shared<ID3D12Resource>>)>>,
+    /// What closed loaders leave to the next ones. Their copies may still run.
+    pub sheets: Mutex<Vec<Sheet>>,
     pub made: AtomicU64,
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        let last = *lock(&self.last_copy);
+        let _ = self.wait_for_copies(last);
+    }
 }
 
 impl Core {

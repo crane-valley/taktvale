@@ -51,11 +51,11 @@ impl Drop for Batch {
     }
 }
 
-struct Sheet {
+pub struct Sheet {
     chunk: Chunk,
     list: Shared<ID3D12GraphicsCommandList4>,
     allocator: Shared<ID3D12CommandAllocator>,
-    value: u64,
+    pub value: u64,
     open: bool,
 }
 
@@ -89,6 +89,17 @@ impl Loader {
         }
         Ok(())
     }
+    fn spare(&mut self) -> Option<Sheet> {
+        let done = self.core.copies_done();
+        let full = self.sheets.len() >= CHUNKS;
+        if self.sheets.front().is_some_and(|s| s.value <= done || full) {
+            return self.sheets.pop_front();
+        }
+        let mut kept = lock(&self.core.sheets);
+        let idle = kept.iter().position(|s| s.value <= done);
+        let i = idle.or((kept.len() >= CHUNKS).then_some(0))?;
+        Some(kept.remove(i))
+    }
     fn room(&mut self, size: u64, align: u64) -> Result<u64> {
         if let Some(s) = self.sheets.back_mut().filter(|s| s.open)
             && let Some(at) = s.chunk.take(size, align)
@@ -96,11 +107,8 @@ impl Loader {
             return Ok(at);
         }
         self.close()?;
-        let done = self.core.copies_done();
-        let full = self.sheets.len() >= CHUNKS;
-        let sheet = match self.sheets.front() {
-            Some(s) if s.value <= done || full => {
-                let mut s = self.sheets.pop_front().unwrap();
+        let sheet = match self.spare() {
+            Some(mut s) => {
                 // SAFETY: Without an event the call returns when the value is
                 // reached. The list and its memory are idle from then on.
                 unsafe {
@@ -116,7 +124,7 @@ impl Loader {
                 s.open = true;
                 s
             }
-            _ => {
+            None => {
                 let kind = D3D12_COMMAND_LIST_TYPE_COPY;
                 self.core.count();
                 self.core.count();
@@ -273,14 +281,7 @@ impl taktvale_gpu::Loader for Loader {
 }
 impl Drop for Loader {
     fn drop(&mut self) {
-        let last = self.sheets.iter().map(|s| s.value).max().unwrap_or(0);
-        // SAFETY: Waits until the staging memory is idle.
-        let _ = unsafe {
-            self.core
-                .copied
-                .0
-                .SetEventOnCompletion(last, HANDLE::default())
-        };
+        lock(&self.core.sheets).extend(self.sheets.drain(..).filter(|s| !s.open))
     }
 }
 

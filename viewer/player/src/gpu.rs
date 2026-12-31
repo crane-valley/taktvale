@@ -82,7 +82,7 @@ pub struct Gpu {
     ledger: Ledger,
     streams: Streams,
     maps: Maps,
-    course: Course,
+    course: Option<Course>,
     layouts: Layouts,
     groups: Groups,
     kinds: Kinds,
@@ -289,6 +289,34 @@ fn kinds<D: Device>(device: &mut D, layouts: &Layouts, course: &Course) -> Resul
     })
 }
 
+fn whole((buffer, size): (Buffer, u64)) -> BufferRange {
+    BufferRange {
+        buffer,
+        offset: 0,
+        size,
+    }
+}
+
+fn rig_group<D: Device>(
+    device: &mut D,
+    layouts: &Layouts,
+    streams: &Streams,
+    parts: (Buffer, u64),
+) -> api::Result<Group> {
+    let bound = |register, resource| Bound { register, resource };
+    let storage = |register, range| bound(register, Resource::Storage(whole(range)));
+    device.create_group(&GroupDesc {
+        name: "rig",
+        layout: layouts.rig,
+        bound: &[
+            storage(0, parts),
+            storage(1, streams.joints.whole()),
+            storage(2, streams.tiles.whole()),
+            bound(0, Resource::StorageWrite(whole(streams.posed.whole()))),
+        ],
+    })
+}
+
 fn groups<D: Device>(
     device: &mut D,
     layouts: &Layouts,
@@ -297,13 +325,7 @@ fn groups<D: Device>(
     parts: (Buffer, u64),
     course: &Course,
 ) -> api::Result<Groups> {
-    let whole = |(buffer, size)| BufferRange {
-        buffer,
-        offset: 0,
-        size,
-    };
     let bound = |register, resource| Bound { register, resource };
-    let storage = |register, range| bound(register, Resource::Storage(whole(range)));
     let texture = |register, view| bound(register, Resource::Texture(view));
     Ok(Groups {
         globals: device.create_group(&GroupDesc {
@@ -322,16 +344,7 @@ fn groups<D: Device>(
                 texture(1, TextureView::full(maps.live.0, &maps.live.1)),
             ],
         })?,
-        rig: device.create_group(&GroupDesc {
-            name: "rig",
-            layout: layouts.rig,
-            bound: &[
-                storage(0, parts),
-                storage(1, streams.joints.whole()),
-                storage(2, streams.tiles.whole()),
-                bound(0, Resource::StorageWrite(whole(streams.posed.whole()))),
-            ],
-        })?,
+        rig: rig_group(device, layouts, streams, parts)?,
         scene: match course.scene {
             Some(scene) => Some(device.create_group(&GroupDesc {
                 name: "scene",
@@ -409,7 +422,7 @@ impl Gpu {
             ledger,
             streams,
             maps,
-            course,
+            course: Some(course),
             layouts,
             groups,
             kinds,
@@ -500,17 +513,17 @@ impl Gpu {
         surface: Surface,
         look: Look,
     ) -> Result<(), Failure> {
+        if let Some(old) = self.course.take() {
+            old.plan.destroy(device)?
+        }
         let course = course(device, &self.streams, &self.maps, surface, look)?;
-        std::mem::replace(&mut self.course, course)
-            .plan
-            .destroy(device)?;
         let groups = groups(
             device,
             &self.layouts,
             &self.streams,
             &self.maps,
             (self.parts, self.book.bytes.len() as u64),
-            &self.course,
+            self.course.insert(course),
         )?;
         let old = std::mem::replace(&mut self.groups, groups);
         let old = [
@@ -579,20 +592,29 @@ impl Gpu {
         let actors = &f.moving.data[..];
         let posed = batch.vertices as usize * layout::VERTEX as usize;
 
-        let (s, ledger) = (&mut self.streams, &mut self.ledger);
-        let mut grown = false;
-        for (stream, bytes) in [
-            (&mut s.joints, batch.poses.len()),
-            (&mut s.tiles, batch.tiles.len()),
-            (&mut s.posed, posed),
-            (&mut s.actors, actors.len()),
-            (&mut s.puffs, puffs.len()),
-            (&mut s.marks, marks.len()),
-        ] {
-            grown |= stream.fit(device, ledger, bytes)?
-        }
-        if grown || device.surface(surface)? != self.info {
+        if self.course.is_none() || device.surface(surface)? != self.info {
             self.renew(device, surface, look)?
+        }
+        let course = self.course.as_mut().ok_or("The window has no plan")?;
+        let (s, b) = (&mut self.streams, course.blobs);
+        let mut posing = false;
+        for (stream, blob, bytes) in [
+            (&mut s.joints, b.joints, batch.poses.len()),
+            (&mut s.tiles, b.tiles, batch.tiles.len()),
+            (&mut s.posed, b.posed, posed),
+            (&mut s.actors, b.actors, actors.len()),
+            (&mut s.puffs, b.puffs, puffs.len()),
+            (&mut s.marks, b.marks, marks.len()),
+        ] {
+            if stream.fit(device, &mut self.ledger, bytes)? {
+                course.plan.replace_buffer(blob, stream.buffer)?;
+                posing |= [b.joints, b.tiles, b.posed].contains(&blob)
+            }
+        }
+        if posing {
+            let parts = (self.parts, self.book.bytes.len() as u64);
+            let rig = rig_group(device, &self.layouts, s, parts)?;
+            device.destroy_group(std::mem::replace(&mut self.groups.rig, rig))?
         }
 
         let s = &self.streams;
@@ -612,8 +634,8 @@ impl Gpu {
         let faces: [_; 6] =
             std::array::from_fn(|i| lamp.map_or([[0.; 4]; 4], |l| light::face(l, i)));
 
-        let p = &self.course.passes;
-        let mut frame = self.course.plan.frame();
+        let p = &course.passes;
+        let mut frame = course.plan.frame();
         frame.enable(p.air, !self.air_sent);
         frame.enable(p.pose, batch.vertices > 0);
         frame.enable(p.settle, casts);
@@ -622,8 +644,7 @@ impl Gpu {
             frame.enable(p.live[i], casts && moving.iter().any(|v| v.1 > 0))
         }
         let (k, groups, air, maps) = (&self.kinds, self.groups, &self.air, &self.maps);
-        let run = self
-            .course
+        let run = course
             .plan
             .start(&mut self.ledger, device.record()?, frame)?;
         let mut done = vec![];

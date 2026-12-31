@@ -612,7 +612,15 @@ impl Graph {
             )
         }
     }
+    /// For copies that fill the whole image.
     pub fn copy_into(&mut self, pass: PassId, image: Image) -> Image {
+        self.copy(pass, image, false)
+    }
+    /// For copies that leave a part of the image as it was.
+    pub fn copy_part_into(&mut self, pass: PassId, image: Image) -> Image {
+        self.copy(pass, image, true)
+    }
+    fn copy(&mut self, pass: PassId, image: Image, keeps: bool) -> Image {
         let parts = self.whole(image);
         if !self.check(pass, image.resource, parts, &[Kind::Copies]) {
             return image;
@@ -623,7 +631,7 @@ impl Graph {
             image.version,
             parts,
             Access::COPY_TARGET,
-            false,
+            keeps,
         );
         Image { version, ..image }
     }

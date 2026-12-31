@@ -742,15 +742,10 @@ impl<'a> Checker<'a> {
     }
     fn write_part(&mut self, to: &TexturePart, size: [u32; 2]) -> Result<()> {
         let t = self.device.textures.get(to.texture)?;
-        let layer = if matches!(t.shape, Shape::Volume { .. }) {
-            0
-        } else {
-            to.layer
-        };
-        let part = t.part(to.mip, layer);
-        let all = t.desc().mip_size(to.mip);
-        // Uploads go in rows, so the last rows are what completes an image.
-        let last = [to.origin[0] + size[0], to.origin[1] + size[1]] == all;
+        let volume = matches!(t.shape, Shape::Volume { .. });
+        let part = t.part(to.mip, if volume { 0 } else { to.layer });
+        let slices = if volume { t.desc().slices(to.mip) } else { 1 };
+        let whole = Rect::of(t.desc().mip_size(to.mip));
         self.need(to.texture, part, Access::COPY_TARGET, false)?;
         let [x, y] = to.origin;
         let [w, h] = size;
@@ -759,7 +754,17 @@ impl<'a> Checker<'a> {
             [to.mip, to.layer],
             Rect { x, y, w, h },
         ))?;
-        self.device.states.textures.get_mut(&to.texture).unwrap()[part].defined |= last;
+        let texels = |r: &Rect| r.w as u64 * r.h as u64;
+        let covered = self.active().filled.iter().map(|f| match f {
+            Filled::Texture(texture, [mip, layer], area)
+                if (*texture, *mip) == (to.texture, to.mip) && (volume || *layer == to.layer) =>
+            {
+                texels(area)
+            }
+            _ => 0,
+        });
+        let all = covered.sum::<u64>() == texels(&whole) * slices as u64;
+        self.device.states.textures.get_mut(&to.texture).unwrap()[part].defined |= all;
         self.wrote(Wrote::Texture(to.texture, part));
         Ok(())
     }
