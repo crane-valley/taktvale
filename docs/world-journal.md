@@ -106,7 +106,7 @@ tunnel in front of it. TCP carries these [frames](../action/host/src/session/wir
 | 1 Welcome | One byte with the settings of the game |
 | 2 Start | u32 length and the start, for a guest without a history |
 | 3 Commit | Flags for the end and a stamp, seats in play, u32 length, up to 64 KiB of the log, the stamp |
-| 4 Answer | u32 number of the request, outcome |
+| 4 Answer | u32 number of the request, outcome. Follows everything committed before it and the seats in play |
 
 A guest replays every commit. A stamp hashes the tip and the state digest. A guest
 whose own stamp differs stops and reports it. The host's world is the authority

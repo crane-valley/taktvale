@@ -215,6 +215,7 @@ impl Peer {
             let answer = self.answers.front().copied();
             if let Some((at, number, outcome)) = answer
                 && at == self.at
+                && self.seats == present.seats
             {
                 Frame::Answer { number, outcome }.write(&mut self.output);
                 self.answers.pop_front();
