@@ -24,39 +24,6 @@ pub enum Language {
     Russian,
 }
 
-/// Cardinal categories for whole counts displayed without an exponent.
-/// Fractional quantities, ordinal numbers and ranges need separate rules.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cardinal {
-    One,
-    Few,
-    Many,
-    Other,
-}
-
-impl Language {
-    pub fn cardinal(self, n: usize) -> Cardinal {
-        use Cardinal::*;
-        match self {
-            Self::Japanese | Self::Simplified | Self::Traditional | Self::Korean => Other,
-            Self::Russian => match (n % 10, n % 100) {
-                (1, 11) | (2..=4, 12..=14) => Many,
-                (1, _) => One,
-                (2..=4, _) => Few,
-                _ => Many,
-            },
-            Self::French | Self::Brazilian if n == 0 => One,
-            Self::French | Self::Brazilian | Self::Spanish
-                if n > 0 && n.is_multiple_of(1_000_000) =>
-            {
-                Many
-            }
-            _ if n == 1 => One,
-            _ => Other,
-        }
-    }
-}
-
 /// A complete translation row. Adding a language requires updating each row.
 pub struct Localized<T>(pub [T; Language::ALL.len()]);
 
@@ -115,39 +82,46 @@ impl Language {
             .find(|l| l.steam().eq_ignore_ascii_case(name))
     }
 
-    /// Use an exact match for persisted and storefront values. Desktop
-    /// preferences may carry a country or script, e.g. en-GB or zh-Hant-HK.
-    pub fn preferred(saved: Option<Self>, steam: Option<&str>, desktop: &str) -> Self {
-        saved
-            .or_else(|| steam.and_then(Self::from_steam))
-            .or_else(|| {
-                let mut parts = desktop.split(['-', '_']);
-                let first = parts.next()?;
-                if first.eq_ignore_ascii_case("zh") {
-                    for part in parts {
-                        if ["Hant", "TW", "MO", "HK"]
-                            .iter()
-                            .any(|p| part.eq_ignore_ascii_case(p))
-                        {
-                            return Some(Self::Traditional);
-                        }
-                        if ["Hans", "CN", "SG"]
-                            .iter()
-                            .any(|p| part.eq_ignore_ascii_case(p))
-                        {
-                            return Some(Self::Simplified);
-                        }
-                    }
+    fn closest(tag: &str) -> Option<Self> {
+        let mut parts = tag.split(['-', '_']);
+        let first = parts.next()?;
+        if first.eq_ignore_ascii_case("zh") {
+            for part in parts {
+                if ["Hant", "TW", "MO", "HK"]
+                    .iter()
+                    .any(|p| part.eq_ignore_ascii_case(p))
+                {
+                    return Some(Self::Traditional);
+                }
+                if ["Hans", "CN", "SG"]
+                    .iter()
+                    .any(|p| part.eq_ignore_ascii_case(p))
+                {
                     return Some(Self::Simplified);
                 }
-                Self::ALL.into_iter().find(|l| {
-                    l.tag()
-                        .split('-')
-                        .next()
-                        .unwrap()
-                        .eq_ignore_ascii_case(first)
-                })
-            })
+            }
+            return Some(Self::Simplified);
+        }
+        Self::ALL.into_iter().find(|l| {
+            l.tag()
+                .split('-')
+                .next()
+                .unwrap()
+                .eq_ignore_ascii_case(first)
+        })
+    }
+
+    /// Use an exact match for persisted and storefront values. The desktop
+    /// lists its tags in the order of preference, and they may carry a country
+    /// or script, e.g. en-GB or zh-Hant-HK. The first with a translation counts.
+    pub fn preferred<'a>(
+        saved: Option<Self>,
+        steam: Option<&str>,
+        desktop: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        saved
+            .or_else(|| steam.and_then(Self::from_steam))
+            .or_else(|| desktop.into_iter().find_map(Self::closest))
             .unwrap_or_default()
     }
 }
@@ -203,46 +177,34 @@ mod tests {
             assert_eq!(Language::from_tag(lang.tag()), Some(lang));
             assert_eq!(Language::from_steam(lang.steam()), Some(lang));
             assert_eq!(
-                Language::preferred(Some(lang), Some("english"), "ja-JP"),
+                Language::preferred(Some(lang), Some("english"), ["ja-JP"]),
                 lang
             );
-            assert_eq!(Language::preferred(None, Some(lang.steam()), "ru-RU"), lang);
-            assert_eq!(Language::preferred(None, None, lang.tag()), lang);
+            assert_eq!(
+                Language::preferred(None, Some(lang.steam()), ["ru-RU"]),
+                lang
+            );
+            assert_eq!(Language::preferred(None, None, [lang.tag()]), lang);
         }
-        for (tag, lang) in [
+        for (tags, lang) in [
             ("ZH_hant_HK", Language::Traditional),
             ("zh-Hans", Language::Simplified),
             ("zh-MO", Language::Traditional),
             ("pt-PT", Language::Brazilian),
             ("fr-CA", Language::French),
             ("zz", Language::English),
+            ("nl-NL de-DE", Language::German),
+            ("it-IT  fr-FR ja-JP", Language::French),
+            ("en-US de-DE", Language::English),
+            ("zh-Hant-HK en-US", Language::Traditional),
+            ("", Language::English),
         ] {
-            assert_eq!(Language::preferred(None, Some("unknown"), tag), lang);
+            let tags = tags.split(' ');
+            assert_eq!(Language::preferred(None, Some("unknown"), tags), lang);
         }
         assert_eq!(Language::from_steam("portuguese"), None);
         assert_eq!(Language::from_tag("zh"), None);
         assert_eq!(Language::from_tag("es-MX"), None);
-    }
-
-    #[test]
-    fn whole_counts_obey_the_locale_including_exceptions() {
-        use Cardinal::*;
-        use Language::*;
-        for lang in Language::ALL {
-            let forms = [0, 1, 2, 1_000_000].map(|n| lang.cardinal(n));
-            let expected = match lang {
-                English | German => [Other, One, Other, Other],
-                French | Brazilian => [One, One, Other, Many],
-                Spanish => [Other, One, Other, Many],
-                Russian => [Many, One, Few, Many],
-                Japanese | Simplified | Traditional | Korean => [Other; 4],
-            };
-            assert_eq!(forms, expected);
-        }
-        assert_eq!(
-            [11, 12, 14, 21, 22, 24, 25, 111, 112].map(|n| Russian.cardinal(n)),
-            [Many, Many, Many, One, Few, Few, Many, Many, Many]
-        );
     }
 
     #[test]

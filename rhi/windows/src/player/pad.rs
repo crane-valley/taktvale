@@ -159,6 +159,9 @@ pub struct State {
     pub raw: Raw,
 }
 
+const LEFT_STICK: u32 = 1 << 16;
+const RIGHT_STICK: u32 = 1 << 17;
+
 fn stick(x: i16, y: i16, dead: f32) -> [f32; 2] {
     let x = f32::from(x);
     let y = f32::from(y);
@@ -179,7 +182,26 @@ impl State {
         self.held & (1 << key as u32) != 0
     }
     pub fn neutral(self) -> bool {
-        self.held == 0 && [self.left, self.right] == [[0.; 2]; 2]
+        self.moved() == 0
+    }
+    pub(super) fn moved(self) -> u32 {
+        let part = |push: [f32; 2], bit| if push == [0.; 2] { 0 } else { bit };
+        u32::from(self.held) | part(self.left, LEFT_STICK) | part(self.right, RIGHT_STICK)
+    }
+    pub(super) fn without(mut self, parts: u32) -> Self {
+        self.held &= !parts as u16;
+        if parts & LEFT_STICK != 0 {
+            (self.left, self.raw.left) = ([0.; 2], [0.; 2]);
+        }
+        if parts & RIGHT_STICK != 0 {
+            (self.right, self.raw.right) = ([0.; 2], [0.; 2]);
+        }
+        for (i, pull) in self.raw.triggers.iter_mut().enumerate() {
+            if parts & (1 << (Button::LeftTrigger as usize + i)) != 0 {
+                *pull = 0.;
+            }
+        }
+        self
     }
     fn pressed_since(self, old: Self) -> bool {
         let far = |s: [f32; 2]| s[0].hypot(s[1]) > 0.5;
@@ -285,7 +307,7 @@ struct Track {
     family: Family,
     id: usize,
     state: State,
-    armed: bool,
+    waits: u32,
     began: Option<Instant>,
     busy: Option<Instant>,
     asked: Option<Instant>,
@@ -297,7 +319,7 @@ impl Track {
             family: source.family,
             id: source.id,
             state: State::default(),
-            armed: false,
+            waits: u32::MAX,
             began: None,
             busy: None,
             asked: None,
@@ -308,28 +330,34 @@ impl Track {
         (self.family, self.id) == (source.family, source.id)
     }
 
+    fn seen(&self) -> State {
+        self.state.without(self.waits)
+    }
+
     fn active(&self) -> bool {
-        self.armed && !self.state.neutral()
+        !self.seen().neutral()
     }
 
     fn feed(&mut self, state: State, now: Instant) {
-        let old = std::mem::replace(&mut self.state, state);
-        self.armed |= state.neutral();
+        let old = self.seen();
+        self.state = state;
+        self.waits &= state.moved();
         if !self.active() {
             self.began = None;
             return;
         }
         self.began.get_or_insert(now);
         self.busy = Some(now);
-        if state.pressed_since(old) {
+        if self.seen().pressed_since(old) {
             self.asked = Some(now);
         }
     }
 }
 
 /// The controller used last holds the seat, so another one can stay connected.
-/// A source counts only after it was at rest once. A disconnect emits a release
-/// even if another device is already reporting a press.
+/// Each button, trigger and stick of a source counts only after it was at rest
+/// once. A disconnect emits a release even if another device is already
+/// reporting a press.
 #[derive(Default)]
 pub struct Seat {
     tracks: Vec<Track>,
@@ -338,8 +366,8 @@ pub struct Seat {
 }
 
 impl Seat {
-    /// Require every source to rest again, for example after a focus loss,
-    /// but remember which one was used last.
+    /// Require every part of every source to rest again, for example after a
+    /// focus loss, but remember which source was used last.
     pub fn reset(&mut self) {
         self.tracks.clear();
     }
@@ -369,7 +397,7 @@ impl Seat {
         if at.is_none() {
             if self.current.is_some() {
                 for t in &mut self.tracks {
-                    t.armed = t.state.neutral();
+                    t.waits = t.state.moved();
                     t.asked = None;
                 }
             }
@@ -387,9 +415,7 @@ impl Seat {
         self.current = holder.map(|t| (t.family, t.id));
         (
             holder.map(|t| t.family),
-            holder
-                .filter(|t| t.armed)
-                .map_or_else(State::default, |t| t.state),
+            holder.map(Track::seen).unwrap_or_default(),
         )
     }
 
@@ -559,6 +585,57 @@ mod tests {
         assert_eq!(desk.at(420, &[(D, 3, held)]), (Some(D), rest));
         desk.input = Input::XInput;
         assert_eq!(desk.at(430, &[(D, 3, rest)]), (None, rest));
+    }
+
+    #[test]
+    fn a_worn_stick_or_a_held_trigger_silences_only_itself() {
+        let rest = State::default();
+        let worn = |mask| State::xinput(mask, [0; 2], [0, 0, 19000, 0]);
+        let pulled = |mask| State::xinput(mask, [0, 200], [0; 4]);
+        for (idle, both) in [(worn(0), worn(0x1000)), (pulled(0), pulled(0x1000))] {
+            let mut desk = Desk::new(Input::Auto);
+            for now in [0, 1000] {
+                assert_eq!(desk.at(now, &[(X, 0, idle)]), (Some(X), rest));
+                assert_eq!(desk.at(now + 10, &[(X, 0, both)]), (Some(X), press()));
+                assert_eq!(desk.at(now + 20, &[(X, 0, idle)]), (Some(X), rest));
+                desk.at(now + 30, &[(X, 0, rest)]);
+                assert_eq!(desk.at(now + 40, &[(X, 0, both)]), (Some(X), both));
+                desk.seat.reset();
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_held_over_a_focus_change_counts_after_its_release() {
+        let (rest, south) = (State::default(), press());
+        let [east, both] = [0x2000, 0x3000].map(|mask| State::xinput(mask, [0; 2], [0; 4]));
+        let mut desk = Desk::new(Input::Auto);
+        desk.at(0, &[(X, 0, rest)]);
+        assert_eq!(desk.at(10, &[(X, 0, south)]), (Some(X), south));
+        desk.seat.reset();
+        for (now, state, seen) in [
+            (20, south, rest),
+            (30, both, east),
+            (40, east, east),
+            (50, both, both),
+        ] {
+            assert_eq!(desk.at(now, &[(X, 0, state)]), (Some(X), seen));
+        }
+    }
+
+    #[test]
+    fn a_worn_stick_does_not_keep_the_seat() {
+        let rest = State::default();
+        let worn = |mask| State::xinput(mask, [0; 2], [0, 0, 19000, 0]);
+        let mut desk = Desk::new(Input::PreferDualSense);
+        desk.at(0, &[(X, 0, worn(0)), (D, 5, rest)]);
+        for now in [10, 70] {
+            desk.at(now, &[(X, 0, worn(0x1000)), (D, 5, rest)]);
+        }
+        let idle = desk.at(80, &[(X, 0, worn(0)), (D, 5, rest)]);
+        assert_eq!(idle, (Some(X), rest));
+        let other = desk.at(200, &[(X, 0, worn(0)), (D, 5, press())]);
+        assert_eq!(other, (Some(D), press()));
     }
 
     #[test]

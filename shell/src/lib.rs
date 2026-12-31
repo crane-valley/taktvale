@@ -142,6 +142,9 @@ keys! {
     BracketRight
     Backslash
     Backquote
+    IntlBackslash
+    IntlRo
+    IntlYen
     Numpad0
     Numpad1
     Numpad2

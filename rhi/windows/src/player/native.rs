@@ -10,7 +10,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
-        Globalization::GetUserDefaultLocaleName,
+        Globalization::{GetUserDefaultLocaleName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::{
@@ -20,18 +20,29 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{PCWSTR, w},
+    core::{PCWSTR, PWSTR, w},
 };
+
+fn display_languages() -> String {
+    let mut buf = [0_u16; 1024];
+    let (mut count, mut len) = (0, buf.len() as u32);
+    let names = PWSTR(buf.as_mut_ptr());
+    // SAFETY: The outputs outlive the call and the length is the capacity in UTF-16 units.
+    let found =
+        unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, names, &mut len) };
+    match found {
+        Ok(()) => String::from_utf16_lossy(&buf[..len as usize]),
+        Err(_) => String::new(),
+    }
+}
 
 pub fn system_language(steam: Option<&str>) -> Language {
     let mut buf = [0; 85];
     // SAFETY: The binding passes the actual slice capacity in UTF-16 units.
     let len = unsafe { GetUserDefaultLocaleName(&mut buf) }.max(0) as usize;
-    Language::preferred(
-        None,
-        steam,
-        &String::from_utf16_lossy(&buf[..len.saturating_sub(1)]),
-    )
+    let format = String::from_utf16_lossy(&buf[..len.saturating_sub(1)]);
+    let names = display_languages();
+    Language::preferred(None, steam, names.split('\0').chain([format.as_str()]))
 }
 
 /// Create one and sample it on the same thread, which needs no message loop.
@@ -126,7 +137,7 @@ struct Device {
     state: State,
     pending: VecDeque<State>,
     lost: bool,
-    wait_for_neutral: bool,
+    waits: u32,
 }
 
 #[derive(Default)]
@@ -143,7 +154,7 @@ impl Reports {
             d.pending.clear();
             // Foreground reports can stop during a short focus change. The old
             // neutral sample cannot tell us whether a button is now held.
-            d.wait_for_neutral = true;
+            d.waits = u32::MAX;
             d.state = State::default();
             d.last = None;
             d.lost = false;
@@ -159,16 +170,16 @@ impl Reports {
                 state: State::default(),
                 pending: VecDeque::new(),
                 lost: false,
-                wait_for_neutral: false,
+                waits: 0,
             });
             self.0.len() - 1
         });
         let d = &mut self.0[at];
         let first = d.last.replace(now).is_none();
-        if d.wait_for_neutral && !state.neutral() {
-            return;
-        }
-        if !d.lost && (first || d.wait_for_neutral || state.buttons() != d.state.buttons()) {
+        let waits = d.waits & state.moved();
+        let rested = std::mem::replace(&mut d.waits, waits) != waits;
+        let state = state.without(waits);
+        if !d.lost && (first || rested || state.buttons() != d.state.buttons()) {
             if d.pending.len() == 32 {
                 // Re-arm from the latest sample only. A stale neutral transition
                 // must not make the next held button look like a new press.
@@ -178,7 +189,6 @@ impl Reports {
                 d.pending.push_back(state);
             }
         }
-        d.wait_for_neutral = false;
         d.state = state;
     }
 
@@ -187,7 +197,7 @@ impl Reports {
             d.pending.clear();
             d.lost = true;
             d.last = None;
-            d.wait_for_neutral = false;
+            d.waits = 0;
         }
     }
 
@@ -478,12 +488,12 @@ mod tests {
         let now = Instant::now();
         let rest = State::default();
         let press = State::xinput(0x1000, [0; 2], [0; 4]);
-        let moving = State::xinput(0, [0; 2], [30000, 0, 0, 0]);
+        let [moving, both] = [0, 0x1000].map(|m| State::xinput(m, [0; 2], [30000, 0, 0, 0]));
         r.push(7, rest, now);
         assert_eq!(take(&mut r, now), [(7, rest)]);
         r.reset();
         assert_eq!(take(&mut r, now), [(7, rest)]);
-        for held in [press, moving, press] {
+        for held in [both, moving] {
             r.push(7, held, now);
             assert_eq!(take(&mut r, now), [(7, rest)]);
         }
@@ -498,6 +508,36 @@ mod tests {
         let later = now + Duration::from_secs(60);
         assert_eq!(take(&mut r, later), [(7, rest)]);
         assert_eq!(take(&mut r, later + Duration::from_secs(1)), []);
+    }
+
+    #[test]
+    fn a_worn_stick_does_not_hold_back_the_reports_after_a_focus_return() {
+        let mut r = Reports::default();
+        let now = Instant::now();
+        let rest = State::default();
+        let press = State::xinput(0x1000, [0; 2], [0; 4]);
+        let worn = |mask| State::xinput(mask, [0; 2], [0, 0, 19000, 0]);
+        r.push(7, rest, now);
+        r.reset();
+        for (state, seen) in [
+            (worn(0), rest),
+            (worn(0x1000), press),
+            (worn(0), rest),
+            (rest, rest),
+            (worn(0x1000), worn(0x1000)),
+        ] {
+            r.push(7, state, now);
+            assert_eq!(take(&mut r, now), [(7, seen)]);
+        }
+    }
+
+    #[test]
+    fn windows_names_the_languages_it_is_shown_in() {
+        let names = display_languages();
+        assert!(
+            names.starts_with(|c: char| c.is_ascii_alphabetic()),
+            "{names:?}"
+        );
     }
 
     #[test]

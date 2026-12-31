@@ -47,8 +47,9 @@ Option 3.
   before it. It does not take over within 50 ms after the holder came to rest:
   that press is the copy of a short tap.
 - Until a pad has been used, the setting alone decides.
-- Losing the focus keeps the holder. Losing the pad ends its buttons, and the
-  next one has to be at rest once.
+- Losing the focus keeps the holder. Losing the pad ends its buttons. After
+  either, and when a pad arrives, each button, trigger and stick counts only
+  after it was at rest once.
 
 Option 1 leaves the fault in place until the player finds the setting. Option 2
 doubles presses of a translated pad when its copy comes one frame later, and it
@@ -63,7 +64,11 @@ slot, which XInput does not tell in its documented interface.
   has one player, so this is accepted.
 - An input that only the translator makes, such as a back button mapped to A,
   moves the seat to the copy. The next ordinary press moves it back.
-- A stick that drifts beyond the dead zone counts as use and keeps the seat.
+- A stick that drifts beyond the dead zone counts as use and keeps the seat. One
+  that has not rested since the pad arrived or the focus came back does neither.
+- The rule for each part came after this record, on 2027-01-01. Until then the
+  whole pad had to be at rest at one moment, so a worn stick or a finger on a
+  trigger silenced every button.
 - Microsoft [advises](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput)
   against asking empty XInput slots every frame. One took about 55 microseconds
   on the development PC. After the first sample one slot is asked every 200 ms,

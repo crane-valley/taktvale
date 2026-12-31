@@ -2,7 +2,9 @@ use super::STYLE;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use windows::Win32::{
     Foundation::{HWND, RECT},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect},
+    Graphics::Gdi::{
+        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+    },
     UI::WindowsAndMessaging::*,
 };
 
@@ -69,14 +71,20 @@ pub fn settle(window: HWND) {
     let _ = unsafe { SetWindowPos(window, None, 0, 0, 0, 0, keep | SWP_FRAMECHANGED) };
 }
 
-pub fn cover(window: HWND, to: &mut WINDOWPOS) {
-    let mut there = RECT::default();
-    let mut monitor = MONITORINFO {
+pub fn screen(monitor: HMONITOR) -> Option<MONITORINFO> {
+    let mut screen = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
+    // SAFETY: The structure outlives the call.
+    let known = unsafe { GetMonitorInfoW(monitor, &mut screen) };
+    known.as_bool().then_some(screen)
+}
+
+pub fn cover(window: HWND, to: &mut WINDOWPOS) {
+    let mut there = RECT::default();
     // SAFETY: Every pointer outlives its call.
-    unsafe {
+    let nearest = unsafe {
         if IsIconic(window).as_bool() || GetWindowRect(window, &mut there).is_err() {
             return;
         }
@@ -89,12 +97,12 @@ pub fn cover(window: HWND, to: &mut WINDOWPOS) {
         }
         there.right = there.left + size[0];
         there.bottom = there.top + size[1];
-        let nearest = MonitorFromRect(&there, MONITOR_DEFAULTTONEAREST);
-        if !GetMonitorInfoW(nearest, &mut monitor).as_bool() {
-            return;
-        }
-    }
-    let all = monitor.rcMonitor;
+        MonitorFromRect(&there, MONITOR_DEFAULTTONEAREST)
+    };
+    let Some(screen) = screen(nearest) else {
+        return;
+    };
+    let all = screen.rcMonitor;
     (to.x, to.y) = (all.left, all.top);
     (to.cx, to.cy) = (all.right - all.left, all.bottom - all.top);
     to.flags &= !(SWP_NOMOVE | SWP_NOSIZE)

@@ -7,15 +7,21 @@ use std::{
     os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle},
     panic::resume_unwind,
     path::{Component, Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     thread,
     time::{Duration, Instant},
 };
 use taktvale_shell::{Button, Event, Key, Pointer};
 use windows::{
     Win32::{
-        Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH},
+        Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::{
+            BLACK_BRUSH, GetStockObject, HBRUSH, MONITOR_DEFAULTTONEAREST,
+            MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint, MonitorFromWindow,
+        },
         System::{
             LibraryLoader::GetModuleHandleW,
             SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_XBUTTON1, MK_XBUTTON2},
@@ -26,15 +32,16 @@ use windows::{
         },
         UI::{
             HiDpi::{
-                AdjustWindowRectExForDpi, AreDpiAwarenessContextsEqual,
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                GetThreadDpiAwarenessContext, SetProcessDpiAwarenessContext,
+                AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
+                SetProcessDpiAwarenessContext,
             },
             Input::{
                 Ime::{HIMC, ImmAssociateContext},
                 KeyboardAndMouse::{
                     GetActiveWindow, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX,
-                    MapVirtualKeyExW, ReleaseCapture, SetCapture, VK_DIVIDE, VK_NUMPAD0, VK_SPACE,
+                    MapVirtualKeyExW, ReleaseCapture, SetCapture, VK_DIVIDE, VK_NUMPAD0, VK_SHIFT,
+                    VK_SPACE,
                 },
             },
             WindowsAndMessaging::*,
@@ -43,6 +50,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
+mod fit;
 mod full;
 mod key;
 
@@ -50,11 +58,18 @@ const CLASS: PCWSTR = w!("taktvale");
 const STYLE: WINDOW_STYLE = WS_OVERLAPPEDWINDOW;
 const OVER: u32 = WM_APP;
 const FULL: u32 = WM_APP + 1;
+const POINTER: u32 = WM_APP + 2;
+// Windows takes a window for hung after five seconds.
+const PATIENCE: Duration = Duration::from_secs(4);
 const BUTTONS: u32 = MK_LBUTTON.0 | MK_RBUTTON.0 | MK_MBUTTON.0 | MK_XBUTTON1.0 | MK_XBUTTON2.0;
 
+/// The window has the icon with the resource number 1 of the program, if there
+/// is one.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub title: String,
+    /// Of the picture, in pixels, see `scaled`. A window that does not fit on its
+    /// monitor beside the taskbar opens smaller, with the same aspect.
     pub size: [u32; 2],
     pub full: bool,
     pub activate: bool,
@@ -74,6 +89,12 @@ impl Window<'_> {
     pub fn set_full(&self, full: bool) {
         // SAFETY: Only posts a message with plain values.
         let _ = unsafe { PostMessageW(hwnd(self.handle), FULL, WPARAM(full.into()), LPARAM(0)) };
+    }
+    /// Hides the pointer over the picture until it is shown again. It stays
+    /// visible over the frame, in a menu and while the window is not active.
+    pub fn show_pointer(&self, show: bool) {
+        // SAFETY: Only posts a message with plain values.
+        let _ = unsafe { PostMessageW(hwnd(self.handle), POINTER, WPARAM(show.into()), LPARAM(0)) };
     }
     /// What the player's keyboard layout has on this place, in upper case: `A`
     /// for `Key::Q` on AZERTY. Letters stay Latin on a layout such as Russian.
@@ -117,19 +138,22 @@ pub enum Wake<'w> {
 struct Post {
     queue: Mutex<VecDeque<Event<Window<'static>>>>,
     news: OwnedHandle,
+    over: OwnedHandle,
     full: full::Full,
+    bare: AtomicBool,
 }
 impl Post {
     fn new() -> io::Result<Self> {
         // SAFETY: Creates an event, which belongs to the caller.
-        let news = unsafe {
-            let raw = CreateEventW(None, false, false, None)?;
-            OwnedHandle::from_raw_handle(raw.0)
+        let event = |stays: bool| unsafe {
+            CreateEventW(None, stays, false, None).map(|e| OwnedHandle::from_raw_handle(e.0))
         };
         Ok(Self {
             queue: Mutex::default(),
-            news,
+            news: event(false)?,
+            over: event(true)?,
             full: Default::default(),
+            bare: AtomicBool::new(false),
         })
     }
     fn queue(&self) -> MutexGuard<'_, VecDeque<Event<Window<'static>>>> {
@@ -147,6 +171,21 @@ impl Post {
         drop(queue);
         // SAFETY: The event lives as long as this object.
         let _ = unsafe { SetEvent(HANDLE(self.news.as_raw_handle())) };
+    }
+    fn wait_for_the_game(&self) {
+        let over = [HANDLE(self.over.as_raw_handle())];
+        let (until, mut message) = (Instant::now() + PATIENCE, MSG::default());
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            let (ms, what) = (left.as_millis() as u32, QS_SENDMESSAGE);
+            // SAFETY: The event lives as long as this object. The message outlives its call.
+            unsafe {
+                let woken = MsgWaitForMultipleObjectsEx(Some(&over), ms, what, MWMO_INPUTAVAILABLE);
+                if woken.0 != 1 {
+                    return;
+                }
+                let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+            }
+        }
     }
 }
 
@@ -227,16 +266,19 @@ impl<'w> taktvale_shell::Shell for Shell<'w> {
     }
 }
 
+/// Opens the window and calls the game on a thread of its own. The window closes
+/// when the game returns. Save inside of the closure: when the player signs out,
+/// the process may end right after it, or four seconds after `Event::Stop`.
 pub fn run<T: Send>(
     config: &Config,
     game: impl for<'w> FnOnce(&mut Shell<'w>) -> T + Send,
 ) -> io::Result<T> {
-    aware()?;
+    aware();
     let post = Post::new()?;
     let window = open(config, &post)?;
     thread::scope(|s| {
         let game = s.spawn(|| {
-            let _over = Over(window.handle);
+            let _over = Over(window.handle, &post);
             game(&mut Shell::new(&post, config))
         });
         let show = if config.activate {
@@ -262,11 +304,14 @@ fn pump() {
     }
 }
 
-struct Over(NonZeroIsize);
-impl Drop for Over {
+struct Over<'p>(NonZeroIsize, &'p Post);
+impl Drop for Over<'_> {
     fn drop(&mut self) {
-        // SAFETY: Only this message destroys the window.
-        let _ = unsafe { PostMessageW(hwnd(self.0), OVER, WPARAM(0), LPARAM(0)) };
+        // SAFETY: The event lives as long as the post. Only this message destroys the window.
+        unsafe {
+            let _ = SetEvent(HANDLE(self.1.over.as_raw_handle()));
+            let _ = PostMessageW(hwnd(self.0), OVER, WPARAM(0), LPARAM(0));
+        }
     }
 }
 
@@ -274,18 +319,34 @@ fn hwnd(handle: NonZeroIsize) -> HWND {
     HWND(handle.get() as *mut _)
 }
 
-fn aware() -> io::Result<()> {
-    let wanted = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
-    // SAFETY: Both calls take and return plain values.
-    unsafe {
-        let set = SetProcessDpiAwarenessContext(wanted);
-        if set.is_ok()
-            || AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), wanted).as_bool()
-        {
-            return Ok(());
-        }
-        Ok(set?)
+fn aware() {
+    // SAFETY: Takes a plain value.
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// How many pixels a size at 96 DPI has on the primary monitor, for `Config`. If
+/// the window would not fit there, the size is smaller, with the same aspect.
+pub fn scaled(size: [u32; 2]) -> [u32; 2] {
+    aware();
+    let (mut dpi, mut same) = (USER_DEFAULT_SCREEN_DPI, 0);
+    // SAFETY: Both numbers outlive the call.
+    let monitor = unsafe {
+        let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let _ = GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        primary
+    };
+    let size = fit::scale(size, dpi);
+    match (frame(dpi), full::screen(monitor)) {
+        (Ok(frame), Some(screen)) => fit::shrink(size, frame, screen.rcWork),
+        _ => size,
     }
+}
+
+fn frame(dpi: u32) -> io::Result<[i32; 2]> {
+    let mut around = RECT::default();
+    // SAFETY: The rectangle outlives the call.
+    unsafe { AdjustWindowRectExForDpi(&mut around, STYLE, false, WINDOW_EX_STYLE(0), dpi) }?;
+    Ok([around.right - around.left, around.bottom - around.top])
 }
 
 fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
@@ -294,16 +355,25 @@ fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
     // `run` destroys before it returns.
     unsafe {
         let module = GetModuleHandleW(None)?;
+        let icon = |side| {
+            let (name, side) = (PCWSTR(1 as _), GetSystemMetrics(side));
+            let icon = LoadImageW(module, name, IMAGE_ICON, side, side, LR_DEFAULTCOLOR);
+            icon.map(|i| HICON(i.0)).unwrap_or_default()
+        };
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(hear),
             hInstance: module.into(),
+            hIcon: icon(SM_CXICON),
+            hIconSm: icon(SM_CXSMICON),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
             lpszClassName: CLASS,
             ..Default::default()
         };
-        RegisterClassExW(&class);
+        if RegisterClassExW(&class) == 0 {
+            let _ = (DestroyIcon(class.hIcon), DestroyIcon(class.hIconSm));
+        }
         let raw = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
@@ -318,30 +388,15 @@ fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
             module,
             None,
         )?;
-        let [w, h] = config.size.map(|v| v as i32);
-        let mut outer = RECT {
-            left: 0,
-            top: 0,
-            right: w,
-            bottom: h,
-        };
-        AdjustWindowRectExForDpi(
-            &mut outer,
-            STYLE,
-            false,
-            WINDOW_EX_STYLE(0),
-            GetDpiForWindow(raw),
-        )?;
-        let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
-        SetWindowPos(
-            raw,
-            None,
-            0,
-            0,
-            w,
-            h,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-        )?;
+        let mut now = RECT::default();
+        GetWindowRect(raw, &mut now)?;
+        let frame = frame(GetDpiForWindow(raw))?;
+        let screen = full::screen(MonitorFromWindow(raw, MONITOR_DEFAULTTONEAREST));
+        let size = screen.map_or(config.size, |s| fit::shrink(config.size, frame, s.rcWork));
+        let [w, h] = [size[0] as i32 + frame[0], size[1] as i32 + frame[1]];
+        let at = [now.left, now.top];
+        let [x, y] = screen.map_or(at, |s| fit::inside(at, [w, h], s.rcWork));
+        SetWindowPos(raw, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE)?;
         ImmAssociateContext(raw, HIMC::default());
         SetWindowLongPtrW(raw, GWLP_USERDATA, (&raw const *post) as isize);
         let handle = NonZeroIsize::new(raw.0 as isize).ok_or_else(io::Error::last_os_error)?;
@@ -353,6 +408,20 @@ fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
         post.send(Event::Shown(window));
         post.full.set(raw, config.full);
         Ok(window)
+    }
+}
+
+fn refresh_pointer(window: HWND) {
+    let mut at = POINT::default();
+    // SAFETY: The window belongs to this thread. The point outlives its call.
+    unsafe {
+        if GetCursorPos(&mut at).is_err() || WindowFromPoint(at) != window {
+            return;
+        }
+        let place = LPARAM((at.y as isize) << 16 | at.x as isize & 0xffff);
+        let hit = SendMessageW(window, WM_NCHITTEST, WPARAM(0), place).0 & 0xffff;
+        let why = LPARAM((WM_MOUSEMOVE as isize) << 16 | hit);
+        SendMessageW(window, WM_SETCURSOR, WPARAM(window.0 as usize), why);
     }
 }
 
@@ -375,6 +444,7 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             send(Event::Pointer(Pointer::Button { button, down }))
         };
         let full = post.is_some_and(|p| p.full.on());
+        let bare = post.is_some_and(|p| p.bare.load(Relaxed));
         let notches = (a.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32;
         match message {
             WM_SIZE => {
@@ -388,6 +458,14 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             }
             WM_ENTERMENULOOP | WM_ENTERSIZEMOVE => send(Event::Active(false)),
             WM_EXITMENULOOP | WM_EXITSIZEMOVE => send(Event::Active(GetActiveWindow() == window)),
+            // Of two held Shift keys Windows only tells when the last one goes up.
+            WM_KEYUP | WM_SYSKEYUP if a.0 == VK_SHIFT.0 as usize => {
+                for key in [Key::ShiftLeft, Key::ShiftRight] {
+                    let (down, again) = (false, false);
+                    send(Event::Key { key, down, again })
+                }
+                return DefWindowProcW(window, message, a, b);
+            }
             WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP => {
                 if let Some(key) = key::at((b.0 >> 16 & 0x1ff) as u16) {
                     let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
@@ -397,6 +475,12 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
                 return DefWindowProcW(window, message, a, b);
             }
             WM_SYSCOMMAND if a.0 as u32 & 0xfff0 == SC_KEYMENU && b.0 != VK_SPACE.0 as isize => {}
+            WM_SETCURSOR
+                if bare && b.0 as u32 & 0xffff == HTCLIENT && GetActiveWindow() == window =>
+            {
+                SetCursor(None);
+                return LRESULT(1);
+            }
             WM_MOUSEMOVE => {
                 let at = [b.0, b.0 >> 16].map(|v| v as i16 as f32);
                 send(Event::Pointer(Pointer::Moved(at)))
@@ -413,7 +497,12 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             WM_MOUSEWHEEL => send(Event::Pointer(Pointer::Wheel([0.0, notches]))),
             WM_MOUSEHWHEEL => send(Event::Pointer(Pointer::Wheel([notches, 0.0]))),
             WM_CLOSE => send(Event::Stop),
-            WM_ENDSESSION if a.0 != 0 => send(Event::Stop),
+            WM_ENDSESSION if a.0 != 0 => {
+                send(Event::Stop);
+                if let Some(post) = post {
+                    post.wait_for_the_game()
+                }
+            }
             WM_WINDOWPOSCHANGING if full => full::cover(window, &mut *(b.0 as *mut WINDOWPOS)),
             WM_DISPLAYCHANGE | WM_DPICHANGED if full => full::settle(window),
             WM_DPICHANGED => {
@@ -425,6 +514,12 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             FULL => {
                 if let Some(post) = post {
                     post.full.set(window, a.0 != 0)
+                }
+            }
+            POINTER => {
+                let hide = a.0 == 0;
+                if post.is_some_and(|p| p.bare.swap(hide, Relaxed) != hide) {
+                    refresh_pointer(window)
                 }
             }
             OVER => {
@@ -440,11 +535,10 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use taktvale_shell::Shell as _;
+    use std::process::Command;
+    use taktvale_shell::{Shell as _, input::Input};
     use windows::Win32::{
-        Graphics::Gdi::{
-            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-        },
+        Graphics::Gdi::MONITORINFO,
         System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL},
         UI::Input::{Ime::ImmGetContext, KeyboardAndMouse::*},
     };
@@ -470,8 +564,8 @@ mod tests {
         // SAFETY: Only posts a message to the window of this test.
         unsafe { PostMessageW(hwnd(w.handle), message, WPARAM(a), LPARAM(b)) }.unwrap()
     }
-    fn hidden(post: &Post) -> Over {
-        let over = Over(open(&config(), post).unwrap().handle);
+    fn hidden(post: &Post) -> Over<'_> {
+        let over = Over(open(&config(), post).unwrap().handle, post);
         let active = WPARAM(WA_ACTIVE as usize);
         // SAFETY: The window belongs to this thread, which is not the one in front.
         unsafe { SendMessageW(hwnd(over.0), WM_ACTIVATE, active, LPARAM(0)) };
@@ -546,6 +640,65 @@ mod tests {
     }
 
     #[test]
+    fn a_dpi_setting_of_the_player_does_not_stop_the_start() {
+        let name = "window::tests::a_game_hears_of_its_window_and_ends_it";
+        for setting in ["HIGHDPIAWARE", "DPIUNAWARE"] {
+            let mut again = Command::new(std::env::current_exe().unwrap());
+            again.args(["--exact", name]).env("__COMPAT_LAYER", setting);
+            let told = String::from_utf8(again.output().unwrap().stdout).unwrap();
+            assert!(told.contains("1 passed"), "{setting}: {told}")
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_session_waits_until_the_game_has_saved() {
+        let (post, config) = (Post::new().unwrap(), config());
+        let (over, saved) = (hidden(&post), AtomicBool::new(false));
+        let window = over.0;
+        let in_time = thread::scope(|s| {
+            s.spawn(|| {
+                let mut shell = Shell::new(&post, &config);
+                while shell.next(None) != Some(Event::Stop) {}
+                thread::sleep(Duration::from_millis(200));
+                // SAFETY: The window lives as long as `over`.
+                unsafe { SendMessageW(hwnd(window), WM_NULL, WPARAM(0), LPARAM(0)) };
+                saved.store(true, Relaxed);
+                drop(over)
+            });
+            // SAFETY: The window belongs to this thread.
+            unsafe { SendMessageW(hwnd(window), WM_ENDSESSION, WPARAM(1), LPARAM(0)) };
+            let in_time = saved.load(Relaxed);
+            pump();
+            in_time
+        });
+        assert!(in_time)
+    }
+
+    #[test]
+    fn a_game_that_does_not_end_delays_the_end_of_a_session_by_four_seconds() {
+        let post = Post::new().unwrap();
+        let (over, told) = (hidden(&post), AtomicBool::new(false));
+        let (window, start) = (over.0, Instant::now());
+        let took = thread::scope(|s| {
+            s.spawn(|| {
+                while !told.load(Relaxed) && start.elapsed() < Duration::from_secs(8) {
+                    // SAFETY: The window lives as long as `over`.
+                    unsafe { SendMessageW(hwnd(window), WM_NULL, WPARAM(0), LPARAM(0)) };
+                    thread::sleep(Duration::from_millis(10))
+                }
+                drop(over)
+            });
+            // SAFETY: The window belongs to this thread.
+            unsafe { SendMessageW(hwnd(window), WM_ENDSESSION, WPARAM(1), LPARAM(0)) };
+            let took = start.elapsed();
+            told.store(true, Relaxed);
+            pump();
+            took
+        });
+        assert!((3..5).contains(&took.as_secs()), "{took:?}")
+    }
+
+    #[test]
     fn only_the_last_size_waits_for_the_game() {
         let post = Post::new().unwrap();
         for n in 1..5 {
@@ -598,6 +751,9 @@ mod tests {
             (VK_RIGHT, 0x4d, Key::Numpad6),
             (VK_DOWN, 0x150, Key::ArrowDown),
             (VK_DOWN, 0x50, Key::Numpad2),
+            (VK_OEM_102, 0x56, Key::IntlBackslash),
+            (VK_ABNT_C1, 0x73, Key::IntlRo),
+            (VK_OEM_5, 0x7d, Key::IntlYen),
         ];
         let down = keys.map(|(letter, code, _)| (WM_KEYDOWN, letter.0 as usize, code << 16));
         assert_eq!(heard(&down), keys.map(|(.., key)| press(key)));
@@ -617,6 +773,22 @@ mod tests {
         let (key, down, again) = (Key::W, true, true);
         let expected = [press(key), Event::Key { key, down, again }, release(key)];
         assert_eq!(all, expected)
+    }
+
+    #[test]
+    fn no_shift_stays_down_when_both_were_held() {
+        let shift = VK_SHIFT.0 as usize;
+        let mut input = Input::default();
+        for event in heard(&[
+            (WM_KEYDOWN, shift, 0x2a << 16),
+            (WM_KEYDOWN, shift, 0x36 << 16),
+            (WM_KEYUP, shift, 0x36 << 16 | UP),
+        ]) {
+            input.hear(event)
+        }
+        let pressed: Vec<_> = input.pressed.iter().collect();
+        assert_eq!(pressed, [Key::ShiftLeft, Key::ShiftRight]);
+        assert!(input.keys.is_empty())
     }
 
     #[test]
@@ -701,7 +873,7 @@ mod tests {
     #[test]
     fn a_menu_that_ends_behind_another_window_leaves_the_game_inactive() {
         let post = Post::new().unwrap();
-        let over = Over(open(&config(), &post).unwrap().handle);
+        let over = Over(open(&config(), &post).unwrap().handle, &post);
         // SAFETY: The window belongs to this thread and was never active.
         unsafe { SendMessageW(hwnd(over.0), WM_EXITMENULOOP, WPARAM(0), LPARAM(0)) };
         assert_eq!(post.queue().pop_back(), Some(Event::Active(false)))
@@ -747,25 +919,18 @@ mod tests {
             (style, outer, inner)
         }
     }
-    fn monitor(window: Window) -> RECT {
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: The structure outlives the call.
-        unsafe {
-            let at = MonitorFromWindow(hwnd(window.handle), MONITOR_DEFAULTTONEAREST);
-            GetMonitorInfoW(at, &mut info).unwrap()
-        }
-        info.rcMonitor
+    fn screen(window: Window) -> MONITORINFO {
+        // SAFETY: Takes plain values.
+        let at = unsafe { MonitorFromWindow(hwnd(window.handle), MONITOR_DEFAULTTONEAREST) };
+        full::screen(at).unwrap()
     }
 
     #[test]
     fn a_window_covers_its_monitor_and_goes_back() {
         let post = Post::new().unwrap();
         let window = open(&config(), &post).unwrap();
-        let _over = Over(window.handle);
-        let (before, all) = (state(window), monitor(window));
+        let _over = Over(window.handle, &post);
+        let (before, all) = (state(window), screen(window).rcMonitor);
         let size = [all.right - all.left, all.bottom - all.top].map(|v| v as u32);
         post.queue().clear();
         for _ in 0..2 {
@@ -780,7 +945,7 @@ mod tests {
         let flags = SWP_NOZORDER | SWP_NOACTIVATE;
         // SAFETY: The window belongs to this thread.
         unsafe { SetWindowPos(hwnd(window.handle), None, 9, 9, 99, 99, flags) }.unwrap();
-        assert_eq!(state(window).1, monitor(window));
+        assert_eq!(state(window).1, screen(window).rcMonitor);
         assert_eq!(input(&post), []);
 
         for _ in 0..2 {
@@ -798,9 +963,9 @@ mod tests {
             ..config()
         };
         let window = open(&config, &post).unwrap();
-        let _over = Over(window.handle);
+        let _over = Over(window.handle, &post);
         assert_eq!(post.queue().front(), Some(&Event::Shown(window)));
-        assert_eq!(state(window).1, monitor(window));
+        assert_eq!(state(window).1, screen(window).rcMonitor);
         window.set_full(false);
         let (style, _, inner) = state(window);
         assert!(style.contains(STYLE) && !style.contains(WS_POPUP));
@@ -808,10 +973,67 @@ mod tests {
     }
 
     #[test]
+    fn a_window_larger_than_its_monitor_opens_and_comes_back_inside() {
+        let post = Post::new().unwrap();
+        let config = Config {
+            size: [12000, 9000],
+            full: true,
+            ..config()
+        };
+        let window = open(&config, &post).unwrap();
+        let _over = Over(window.handle, &post);
+        window.set_full(false);
+        let ((_, outer, inner), work) = (state(window), screen(window).rcWork);
+        assert!(outer.left >= work.left && outer.right <= work.right);
+        assert!(outer.top >= work.top && outer.bottom <= work.bottom);
+        assert!((inner.right * 3 - inner.bottom * 4).abs() < 4, "{inner:?}")
+    }
+
+    #[test]
+    fn a_scaled_size_fits_on_the_monitor_with_its_frame() {
+        let post = Post::new().unwrap();
+        let config = Config {
+            size: scaled([12000, 9000]),
+            ..config()
+        };
+        let window = open(&config, &post).unwrap();
+        let _over = Over(window.handle, &post);
+        let (.., inner) = state(window);
+        assert_eq!([inner.right, inner.bottom].map(|v| v as u32), config.size)
+    }
+
+    #[test]
+    fn a_pointer_only_hides_over_the_picture_of_an_active_window() {
+        let post = Post::new().unwrap();
+        let window = open(&config(), &post).unwrap();
+        let _over = Over(window.handle, &post);
+        let raw = hwnd(window.handle);
+        let hides = |place: u32| {
+            let why = LPARAM((WM_MOUSEMOVE << 16 | place) as isize);
+            // SAFETY: The window belongs to this thread.
+            unsafe {
+                SendMessageW(raw, WM_SETCURSOR, WPARAM(raw.0 as usize), why);
+                GetCursor().is_invalid()
+            }
+        };
+        window.show_pointer(false);
+        state(window);
+        assert!(!hides(HTCLIENT));
+        // SAFETY: The window belongs to this thread.
+        unsafe { SendMessageW(raw, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0)) };
+        assert!(hides(HTCLIENT));
+        assert!(!hides(HTCAPTION));
+        assert!(hides(HTCLIENT));
+        window.show_pointer(true);
+        state(window);
+        assert!(!hides(HTCLIENT))
+    }
+
+    #[test]
     fn only_keys_with_a_visible_character_have_a_print() {
         let post = Post::new().unwrap();
         let window = open(&config(), &post).unwrap();
-        let _over = Over(window.handle);
+        let _over = Over(window.handle, &post);
         for &key in Key::ALL {
             let print = window.printed(key);
             let name = key.name();
