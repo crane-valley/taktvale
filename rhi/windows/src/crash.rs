@@ -7,6 +7,7 @@ use std::{
     os::windows::{ffi::OsStrExt, io::FromRawHandle},
     panic::{self, PanicHookInfo},
     path::{Path, absolute},
+    process,
     ptr::null_mut,
     sync::{
         OnceLock,
@@ -65,8 +66,8 @@ static WRITER: AtomicU32 = AtomicU32::new(0);
 /// A stack overflow is reported on the thread that calls this and on threads
 /// that Rust started. An abort leaves no report of its own.
 ///
-/// An error sets nothing up. It means that the folder cannot be used, that its
-/// path is too long or that this is a second call.
+/// An error sets nothing up. It means that no file can be made in the folder,
+/// that its path is too long or that this is a second call.
 pub fn keep(folder: &Path, about: &str) -> io::Result<()> {
     let folder = absolute(folder)?;
     fs::create_dir_all(&folder)?;
@@ -90,6 +91,9 @@ pub fn keep(folder: &Path, about: &str) -> io::Result<()> {
         "{about}\nWindows {}.{}.{}\n",
         version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber
     );
+    let probe = folder.join(format!("{}.tmp", process::id()));
+    File::create(&probe)?;
+    let _ = fs::remove_file(probe);
     let name = full.len() - NAME.len();
     let reports = Reports { head, path, name };
     REPORTS
