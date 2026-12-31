@@ -238,7 +238,7 @@ fn wrap<'a>(
     measure: &mut impl FnMut(&str) -> Option<u32>,
 ) -> Result<Vec<Line<'a>>, Error> {
     let ends = boundaries(hard, language);
-    let fill = if language == "ja" { width / 2 } else { 0 };
+    let fill = if language == "ja" { width / 3 } else { 0 };
     let mut advance = |s: &str| match s {
         "" => Ok(0),
         _ => measure(s).ok_or(Error::MissingMetrics),
@@ -490,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn japanese_lines_end_at_phrases_that_fill_half_of_them() {
+    fn japanese_lines_end_at_phrases_that_fill_a_third_of_them() {
         for (source, columns, expected) in [
             (
                 "暗くなる前に火皿へ油を注ぐ。",
@@ -504,9 +504,14 @@ mod tests {
             ),
             ("（東）西，南．北！上", 4, "（東）|西，南．|北！上"),
             (
-                "東へ。大型貨物船接近中です。",
+                "東へ大型貨物船接近中です。",
                 9,
-                "東へ。大型貨物船接|近中です。",
+                "東へ大型貨物船接近|中です。",
+            ),
+            (
+                "一度だけ、力尽きてもうたた寝ですむ。",
+                12,
+                "一度だけ、|力尽きてもうたた|寝ですむ。",
             ),
             (
                 "東へ。大型貨物船接近中です。",
