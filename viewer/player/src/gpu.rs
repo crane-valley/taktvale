@@ -83,6 +83,7 @@ pub struct Gpu {
     streams: Streams,
     maps: Maps,
     course: Option<Course>,
+    fits: bool,
     layouts: Layouts,
     groups: Groups,
     kinds: Kinds,
@@ -423,6 +424,7 @@ impl Gpu {
             streams,
             maps,
             course: Some(course),
+            fits: true,
             layouts,
             groups,
             kinds,
@@ -513,6 +515,7 @@ impl Gpu {
         surface: Surface,
         look: Look,
     ) -> Result<(), Failure> {
+        self.fits = false;
         if let Some(old) = self.course.take() {
             old.plan.destroy(device)?
         }
@@ -523,9 +526,8 @@ impl Gpu {
             &self.streams,
             &self.maps,
             (self.parts, self.book.bytes.len() as u64),
-            &course,
+            self.course.insert(course),
         )?;
-        self.course = Some(course);
         let old = std::mem::replace(&mut self.groups, groups);
         let old = [
             Some(old.globals),
@@ -537,6 +539,7 @@ impl Gpu {
             device.destroy_group(group)?
         }
         self.info = device.surface(surface)?;
+        self.fits = true;
         Ok(())
     }
 
@@ -593,11 +596,12 @@ impl Gpu {
         let actors = &f.moving.data[..];
         let posed = batch.vertices as usize * layout::VERTEX as usize;
 
-        if self.course.is_none() || device.surface(surface)? != self.info {
+        if !self.fits || device.surface(surface)? != self.info {
             self.renew(device, surface, look)?
         }
-        // Out of its place until the groups fit it, so an error has all made anew.
-        let mut course = self.course.take().ok_or("The window has no plan")?;
+        let course = self.course.as_mut().ok_or("The window has no plan")?;
+        // An error on the way leaves this, and the next draw makes all anew.
+        self.fits = false;
         let (s, b) = (&mut self.streams, course.blobs);
         let mut posing = false;
         for (stream, blob, bytes) in [
@@ -618,7 +622,7 @@ impl Gpu {
             let rig = rig_group(device, &self.layouts, s, parts)?;
             device.destroy_group(std::mem::replace(&mut self.groups.rig, rig))?
         }
-        let course = self.course.insert(course);
+        self.fits = true;
 
         let s = &self.streams;
         let still = Still::new(
