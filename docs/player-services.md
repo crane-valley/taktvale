@@ -52,6 +52,9 @@ device at feature level 11.0 or higher and [Shader Model 6.0](https://learn.micr
 Device creation alone does not establish shader support, so the
 [backend](../rhi/d3d12/src/platform.rs) asks for both. It takes the first
 adapter in the order of performance that has them and never falls back to WARP.
+Enhanced barriers, render passes and resource heaps of tier 2 are optional. The
+backend asks the runtime for each and [does without](../render/MAPPING.md)
+where one is missing.
 
 The [swap chain](../rhi/d3d12/src/screen.rs) uses flip discard and
 disables automatic DXGI Alt+Enter. With a compatible display configuration

@@ -137,7 +137,8 @@ TargetDesc
 
 resolves
 - D3D12: ENDING_ACCESS_TYPE_RESOLVE, source in RENDER_TARGET and destination in
-  RESOLVE_DEST.
+  RESOLVE_DEST. Without render passes ResolveSubresource, for which the source
+  goes to RESOLVE_SOURCE and back.
 - Vulkan: pResolveAttachments of the subpass.
 - Metal: resolveTexture with storeAction multisampleResolve, or
   storeAndMultisampleResolve, which needs Apple family 3.
@@ -372,6 +373,17 @@ Barrier::Begin
 raster, ColorOps, DepthOps
 - D3D12: ID3D12GraphicsCommandList4::BeginRenderPass with PRESERVE, CLEAR,
   DISCARD for loading and PRESERVE, DISCARD, RESOLVE for storing.
+- D3D12 without render passes: RenderPassesValid of D3D12_OPTIONS18 says whether
+  a runtime may use them. One from before version 1.11 of their specification
+  does not know the question, and there they are undefined behaviour. The flags
+  for depth that is only read are as old as the question.
+- Such a runtime gets OMSetRenderTargets, ClearRenderTargetView and
+  ClearDepthStencilView. DiscardResource stands for every DISCARD, but not for
+  depth that is only read, which is not in DEPTH_WRITE. Every attachment leaves
+  the pass in the state or layout in which it came.
+- The debug layer warns of a cleared view whose value is not the one that the
+  resource was made with. That is only slower, and a render pass never gets the
+  warning, so the backend leaves it out.
 - Vulkan: vkCmdBeginRenderPass. LOAD, CLEAR, DONT_CARE and STORE, DONT_CARE.
 - Metal: MTLLoadAction and MTLStoreAction.
 - read_only depth. D3D12: a DSV with READ_ONLY_DEPTH. Vulkan:
@@ -838,7 +850,9 @@ tools/conformance under the debug layer:
 
 One test for every backend: tools/conformance plays the same cases on a Device
 and compares bytes and pixels. rhi/d3d12/tests and rhi/vulkan/tests run it. A
-Metal backend has to pass it too.
+Metal backend has to pass it too. The test of Direct3D 12 plays them for each
+Runtime of its Config: Newest, States without enhanced barriers, and Oldest,
+which also leaves out render passes and mixed heaps.
 
 Vulkan on the same GPU and driver, Vulkan 1.4.357, by that test and by the
 same scene, with core and synchronization validation, the scene also with
@@ -955,10 +969,11 @@ backends or two PCs are compared with that setting written down.
 
 - D3D12: the drivers of other vendors, tile memory and render pass tiers above 0.
   This device reports tier 0.
-- D3D12: a Windows without enhanced barriers. The older form ran on a device
-  that has both.
-- D3D12: the read-only flags of a render pass on a runtime from before 2022. The
-  specification has them since its version 1.11.
+- D3D12: a Windows without enhanced barriers or without valid render passes, and
+  a GPU with heaps of tier 1. The test only leaves them out on a device that has
+  them.
+- D3D12: enhanced barriers without valid render passes. No Runtime of the test
+  is this pair.
 - Metal: that a depth attachment without writes can be sampled in its pass.
 - Metal: that instance_id is without its base after MSC.
 - Metal: imageblock sizes of families other than 2 and 3.

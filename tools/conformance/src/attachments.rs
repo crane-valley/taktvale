@@ -9,7 +9,9 @@ pub fn cases<D: Device>() -> Vec<Case<D>> {
         ("a pass after a pass that only read", again),
         ("depth sampled around a pass that only reads it", around),
         ("integer targets cleared", integers),
+        ("one layer of depth thrown away", thrown_away),
         ("samples resolved", resolve),
+        ("samples resolved and drawn on", drawn_on),
         ("a part of a target", area),
         ("mips and layers as targets", parts),
         ("transients share memory", transients),
@@ -501,6 +503,94 @@ fn integers<D: Device>(b: &mut Bed<D>) {
     }
 }
 
+fn thrown_away<D: Device>(b: &mut Bed<D>) {
+    for format in [Format::D16Unorm, Format::D24Unorm, Format::D32Float] {
+        if !b.d.support().formats.allows(format, FormatUse::DEPTH) {
+            continue;
+        }
+        let uses = TextureUse::DEPTH;
+        let map =
+            b.d.create_texture(&TextureDesc {
+                layers: 2,
+                ..TextureDesc::flat("layers", format, SIZE, uses)
+            })
+            .unwrap();
+        let (picture, bare) = (b.picture(), b.bare());
+        let [kept, lost] = [0, 1].map(|layer| {
+            b.d.create_target(&TargetDesc {
+                name: "layer",
+                colors: &[view(picture)],
+                resolves: &[],
+                depth: Some(DepthView {
+                    texture: map,
+                    layer,
+                }),
+                inputs: &[],
+            })
+            .unwrap()
+        });
+        let mut drawn = |vertex, compare, write| {
+            b.pipeline(&Look {
+                depth: state(compare, write),
+                ..Look::new(
+                    vertex,
+                    "white_fragment",
+                    bare,
+                    outputs(&[COLOR], Some(format)),
+                )
+            })
+        };
+        let ramp = drawn("ramp_vertex", Compare::Always, true);
+        let flat = drawn("half_vertex", Compare::Always, true);
+        let half = drawn("half_vertex", Compare::Greater, false);
+        let thrown = DepthOps {
+            load: Load::Undefined,
+            store: Store::Discard,
+            read_only: false,
+        };
+        let steps = [
+            (kept, ramp, depth_ops(Load::Clear(0.), false)),
+            (lost, flat, Some(thrown)),
+            (kept, half, depth_ops(Load::Keep, true)),
+        ];
+        let read;
+        play!(b, |c| {
+            c.barriers(&[
+                change(picture, Access::NONE, Access::COLOR),
+                Barrier::Texture {
+                    texture: map,
+                    mips: (0, 1),
+                    layers: (0, 2),
+                    before: Access::NONE,
+                    after: Access::DEPTH_WRITE,
+                },
+            ]);
+            for (i, (target, pipeline, depth)) in steps.into_iter().enumerate() {
+                if i > 0 {
+                    c.barriers(&[change(picture, Access::COLOR, Access::COLOR)])
+                }
+                if i == 2 {
+                    c.barriers(&[change(map, Access::DEPTH_WRITE, Access::DEPTH_READ)])
+                }
+                let mut p = c.raster(&PassDesc {
+                    depth,
+                    ..pass(target, &BLACK)
+                });
+                p.pipeline(pipeline);
+                p.draw(0..3, 0..1);
+                c = p.end()
+            }
+            c.barriers(&[change(picture, Access::COLOR, GREATEST)]);
+            let mut c = c.copies("read", None);
+            read = c.read_texture(TexturePart::whole(picture), SIZE).unwrap();
+            c.end()
+        });
+        let picture = b.read(read);
+        let seen = [16, 48].map(|x| pixel(&picture, x, 20)[0]);
+        assert_eq!(seen, [255, 0], "{format:?}")
+    }
+}
+
 fn resolve<D: Device>(b: &mut Bed<D>) {
     let samples =
         b.d.create_texture(&TextureDesc {
@@ -551,6 +641,57 @@ fn resolve<D: Device>(b: &mut Bed<D>) {
         (32..256).contains(&partly),
         "{partly} pixels are partly covered"
     )
+}
+
+fn drawn_on<D: Device>(b: &mut Bed<D>) {
+    let samples =
+        b.d.create_texture(&TextureDesc {
+            samples: 4,
+            ..TextureDesc::flat("samples", COLOR, SIZE, TextureUse::COLOR)
+        })
+        .unwrap();
+    let pictures = [0; 2].map(|_| b.picture());
+    let targets = pictures.map(|picture| {
+        b.d.create_target(&TargetDesc {
+            name: "samples",
+            colors: &[view(samples)],
+            resolves: &[Some(view(picture))],
+            depth: None,
+            inputs: &[],
+        })
+        .unwrap()
+    });
+    let signature = b.bare();
+    let outputs = Outputs {
+        samples: 4,
+        ..outputs(&[COLOR], None)
+    };
+    let look = Look::new("half_vertex", "white_fragment", signature, outputs);
+    let white = b.pipeline(&look);
+    let read;
+    play!(b, |c| {
+        c.barriers(&[change(samples, Access::NONE, Access::COLOR)]);
+        c.barriers(&pictures.map(|p| change(p, Access::NONE, Access::RESOLVE)));
+        for (i, target) in (0..).zip(targets) {
+            if i > 0 {
+                c.barriers(&[change(samples, Access::COLOR, Access::COLOR)])
+            }
+            let mut p = c.raster(&pass(target, if i == 0 { &BLACK } else { &KEEP }));
+            p.pipeline(white);
+            p.scissor(columns(i, i + 1));
+            p.draw(0..3, 0..1);
+            c = p.end()
+        }
+        c.barriers(&pictures.map(|p| change(p, Access::RESOLVE, GREATEST)));
+        let mut c = c.copies("read", None);
+        read = pictures.map(|p| c.read_texture(TexturePart::whole(p), SIZE).unwrap());
+        c.end()
+    });
+    let seen = read.map(|r| {
+        let picture = b.read(r);
+        [8, 24].map(|x| pixel(&picture, x, 8)[0])
+    });
+    assert_eq!(seen, [[255, 0], [255; 2]])
 }
 
 fn area<D: Device>(b: &mut Bed<D>) {
