@@ -16,15 +16,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Taktvale CI
+  scope:
+    name: Scope
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       action: ${{ steps.scope.outputs.action }}
-      package: ${{ steps.scope.outputs.package }}
       consumer: ${{ steps.scope.outputs.consumer }}
+      docs: ${{ steps.scope.outputs.docs }}
+      package: ${{ steps.scope.outputs.package }}
+      rendering: ${{ steps.scope.outputs.rendering }}
       viewer: ${{ steps.scope.outputs.viewer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Select what the change needs
+        id: scope
+        run: |
+          full=false
+          [[ "$GITHUB_EVENT_NAME" == pull_request ]] || full=true
+          changed() {
+            local status=0
+            git diff --quiet --no-renames HEAD^1 HEAD -- "$@" || status=$?
+            (( status <= 1 )) || exit "$status"
+            (( status == 1 ))
+          }
+          if "$full" || changed action physics/compound .github/workflows/ci.yml toolchain.lock .gitattributes; then
+            echo 'action=true' >> "$GITHUB_OUTPUT"
+          fi
+          if "$full" || changed \
+              tests/consumer action/Cargo.toml action/Cargo.lock action/replay \
+              formats/pack host/history localization client render shell rhi/windows rhi/vulkan rhi/d3d12 \
+              tools/conformance tools/hand tools/shaders \
+              viewer/presentation action/space/src/units.rs \
+              tools/check/src/bin/consumer.rs tools/check/src/bin/artifacts tools/check.sh \
+              tools/check/Cargo.toml tools/check/Cargo.lock toolchain.lock .cargo .gitattributes .github/workflows/ci.yml; then
+            echo 'consumer=true' >> "$GITHUB_OUTPUT"
+          fi
+          if "$full" || changed \
+              client render shell rhi tools/conformance tools/hand tools/shaders toolchain.lock .cargo .gitattributes \
+              .github/workflows/ci.yml; then
+            echo 'rendering=true' >> "$GITHUB_OUTPUT"
+          fi
+          if "$full" || changed \
+              viewer action/Cargo.toml action/expedition action/host action/replay action/settlement action/space \
+              action/package/data.rs localization physics/compound \
+              client render shell rhi tools/shaders toolchain.lock .github/workflows/ci.yml; then
+            echo 'viewer=true' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
+            [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+              changed action/package action/examples/package.rs .github/workflows/ci.yml
+          }; then
+            echo 'package=true' >> "$GITHUB_OUTPUT"
+          fi
+          if ! "$full" && ! changed . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
+            echo 'docs=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Linux verification
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-08-15
       TAKTVALE_CHECKED: ${{ github.event_name == 'pull_request' && 'take' || 'off' }}
@@ -44,55 +103,21 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --no-self-update
           rustc -Vv | grep -Fx 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0'
 
-      - name: Check the merge diff and select verification depth
-        id: scope
+      - name: Check the merge diff and its sign-offs
+        if: github.event_name == 'pull_request'
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- action physics/compound .github/workflows/ci.yml toolchain.lock .gitattributes; then
-            echo 'action=true' >> "$GITHUB_OUTPUT"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              tests/consumer action/Cargo.toml action/Cargo.lock action/replay \
-              formats/pack host/history localization client render shell rhi/windows rhi/vulkan rhi/d3d12 \
-              tools/conformance tools/hand tools/shaders \
-              viewer/presentation action/space/src/units.rs \
-              tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
-              tools/check/Cargo.toml tools/check/Cargo.lock toolchain.lock .cargo .gitattributes .github/workflows/ci.yml; then
-            echo 'consumer=true' >> "$GITHUB_OUTPUT"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              client render shell rhi tools/conformance tools/hand tools/shaders toolchain.lock .cargo .gitattributes \
-              .github/workflows/ci.yml; then
-            echo 'rendering=true' >> "$GITHUB_OUTPUT"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
-            [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
-              ! git diff --quiet --no-renames HEAD^1 HEAD -- action/package action/examples/package.rs .github/workflows/ci.yml
-          }; then
-            echo 'package=true' >> "$GITHUB_OUTPUT"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            git diff --check HEAD^1 HEAD
-            # Use the policy already on the base branch, including when a PR edits it.
-            policy=tools/check/src/bin/dco.rs
-            entry=$(git ls-tree HEAD^1 -- "$policy")
-            if [[ -n "$entry" ]]; then
-              test -f "$policy"
-              git show "HEAD^1:$policy" | rustc --edition=2024 --crate-name dco -o "$RUNNER_TEMP/dco" -
-              "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
-            fi
-            if ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-                viewer action/Cargo.toml action/expedition action/host action/replay action/settlement action/space \
-                action/package/data.rs localization physics/compound \
-                client render shell rhi tools/shaders toolchain.lock .github/workflows/ci.yml; then
-              echo 'viewer=true' >> "$GITHUB_OUTPUT"
-            fi
-            if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
-              echo 'docs=true' >> "$GITHUB_OUTPUT"
-            fi
+          git diff --check HEAD^1 HEAD
+          # Use the policy already on the base branch, including when a PR edits it.
+          policy=tools/check/src/bin/dco.rs
+          entry=$(git ls-tree HEAD^1 -- "$policy")
+          if [[ -n "$entry" ]]; then
+            test -f "$policy"
+            git show "HEAD^1:$policy" | rustc --edition=2024 --crate-name dco -o "$RUNNER_TEMP/dco" -
+            "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
           fi
 
       - name: Authenticate the release and check the pinned digests
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.docs != 'true'
         working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,7 +158,7 @@ jobs:
           fi
 
       - name: Prepare the pinned Linux toolchain
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.docs != 'true'
         working-directory: ${{ runner.temp }}
         run: |
           free -h
@@ -165,7 +190,7 @@ jobs:
           cargo test --locked --manifest-path "$manifest"
 
       - name: Run an external Git consumer
-        if: steps.scope.outputs.consumer == 'true'
+        if: needs.scope.outputs.consumer == 'true'
         run: |
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/tools/check/target"
           cargo fmt --manifest-path action/replay/Cargo.toml --check
@@ -176,7 +201,7 @@ jobs:
           cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . portable
 
       - name: Check the portable action sample on Linux
-        if: steps.scope.outputs.action == 'true'
+        if: needs.scope.outputs.action == 'true'
         working-directory: action
         run: |
           cargo fmt --all --check
@@ -188,8 +213,17 @@ jobs:
           cargo test --locked --workspace --features online-play
           cargo test --locked --workspace --release
 
+      - name: Lint the libraries without a graphics API
+        if: needs.scope.outputs.docs != 'true'
+        run: |
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/tools/check/target"
+          for root in formats/pack localization materials/procedural tools/assets; do
+            cargo fmt --manifest-path "$root/Cargo.toml" --check
+            cargo clippy --locked --manifest-path "$root/Cargo.toml" --all-targets --all-features -- -D warnings
+          done
+
       - name: Check compound collision and replay fixtures
-        if: steps.scope.outputs.action == 'true'
+        if: needs.scope.outputs.action == 'true'
         run: |
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/action/target"
           manifest=physics/compound/Cargo.toml
@@ -198,7 +232,7 @@ jobs:
           cargo test --locked --manifest-path "$manifest"
 
       - name: Build and unpack the Linux archive
-        if: steps.scope.outputs.package == 'true'
+        if: needs.scope.outputs.package == 'true'
         working-directory: action
         run: |
           cargo test --locked --example package --target-dir target
@@ -209,7 +243,7 @@ jobs:
             run "$RUNNER_TEMP" stage action ci -- "$PWD/target/debug/examples/package" '{stage}'
 
       - name: Check the rendering layers on Linux and for Android
-        if: steps.scope.outputs.rendering == 'true'
+        if: needs.scope.outputs.rendering == 'true'
         run: |
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/tools/check/target"
           rustup target add aarch64-linux-android
@@ -224,7 +258,7 @@ jobs:
           cargo clippy --locked --manifest-path client/Cargo.toml --all-targets --features vulkan -- -D warnings
 
       - name: Check the player when its inputs change
-        if: steps.scope.outputs.viewer == 'true'
+        if: needs.scope.outputs.viewer == 'true'
         run: |
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/action/target"
           for root in viewer/alder-reach viewer/emberford viewer/player viewer/presentation; do
@@ -233,7 +267,7 @@ jobs:
           done
 
       - name: Build, prove and exercise the checked executables
-        if: steps.scope.outputs.docs != 'true'
+        if: needs.scope.outputs.docs != 'true'
         run: |
           export PATH="$RUNNER_TEMP/toolchain-bin:$PATH"
           options=()
@@ -249,8 +283,8 @@ jobs:
 
   players:
     name: Windows players
-    needs: verify
-    if: needs.verify.outputs.viewer == 'true'
+    needs: scope
+    if: needs.scope.outputs.viewer == 'true'
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
@@ -277,10 +311,10 @@ jobs:
 
   windows:
     name: Windows verification
-    needs: verify
-    if: needs.verify.outputs.action == 'true' || needs.verify.outputs.consumer == 'true'
+    needs: scope
+    if: needs.scope.outputs.action == 'true'
     runs-on: windows-2025
-    timeout-minutes: ${{ needs.verify.outputs.consumer == 'true' && 18 || needs.verify.outputs.package == 'true' && 15 || 12 }}
+    timeout-minutes: ${{ needs.scope.outputs.package == 'true' && 22 || 18 }}
     permissions:
       contents: read
     env:
@@ -290,9 +324,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ needs.verify.outputs.consumer == 'true' && '0' || '1' }}
       - name: Wait for the Windows container engine
-        if: needs.verify.outputs.package == 'true'
+        if: needs.scope.outputs.package == 'true'
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -309,11 +342,10 @@ jobs:
           throw 'Windows Docker engine did not become ready'
 
       - name: Check native debug and release traces
-        if: needs.verify.outputs.action == 'true'
         working-directory: action
         shell: pwsh
         env:
-          CHECK_PACKAGE: ${{ needs.verify.outputs.package }}
+          CHECK_PACKAGE: ${{ needs.scope.outputs.package }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           # A cold Server Core pull can take longer than the time left after tests.
@@ -333,7 +365,7 @@ jobs:
           try {
             rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
             if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
-            cargo test --locked --workspace --no-run
+            cargo test --locked --workspace --features online-play --no-run
             $release = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
               $ErrorActionPreference = 'Stop'
               $PSNativeCommandUseErrorActionPreference = $true
@@ -341,7 +373,7 @@ jobs:
               # Cargo writes progress to stderr. Return it as ordinary job output.
               cargo test --locked --workspace --release --no-run 2>&1 | ForEach-Object { "$_" }
             }
-            cargo test --locked --workspace
+            cargo test --locked --workspace --features online-play
             Receive-Job -Job $release -Wait -ErrorAction Stop
             cargo test --locked --workspace --release
             if ($null -ne $pull) { Receive-Job -Job $pull -Wait -ErrorAction Stop }
@@ -351,7 +383,7 @@ jobs:
           }
 
       - name: Install the Windows archive on clean Server Core
-        if: needs.verify.outputs.package == 'true'
+        if: needs.scope.outputs.package == 'true'
         working-directory: action
         shell: pwsh
         run: |
@@ -361,27 +393,73 @@ jobs:
           cargo run --locked --manifest-path ../tools/check/Cargo.toml --bin artifacts --target-dir target -- `
             run $env:RUNNER_TEMP stage action ci -- "$PWD\target\debug\examples\package.exe" '{stage}' --clean
 
-      - name: Run the external Git consumer with D3D12 WARP
-        if: needs.verify.outputs.consumer == 'true'
+  drawing:
+    name: Windows drawing
+    needs: scope
+    if: needs.scope.outputs.consumer == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-08-15
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Prepare the pinned Rust toolchain
         shell: pwsh
-        env:
-          CHECK_ACTION: ${{ needs.verify.outputs.action }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ($env:CHECK_ACTION -cne 'true') {
-            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
-            if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
-          }
-          rustup component add clippy --toolchain $env:RUSTUP_TOOLCHAIN
-          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'action\target'
-          cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
-          cargo test --locked --manifest-path tools/check/Cargo.toml --bin consumer
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy --no-self-update
+          if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
+          "CARGO_TARGET_DIR=$(Join-Path $env:GITHUB_WORKSPACE 'action\target')" >> $env:GITHUB_ENV
+
+      - name: Check the crates a Windows game links
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo clippy --locked --manifest-path rhi/windows/Cargo.toml --all-targets --features 'player,window' -- -D warnings
+          cargo clippy --locked --manifest-path rhi/windows/Cargo.toml --all-targets --all-features -- -D warnings
           cargo test --locked --manifest-path rhi/windows/Cargo.toml --all-features
-          foreach ($root in 'rhi/vulkan', 'tools/conformance', 'tools/hand', 'tools/shaders') {
+          foreach ($root in 'render', 'shell') {
+            cargo test --locked --manifest-path "$root/Cargo.toml"
+          }
+          foreach ($root in 'localization', 'viewer/presentation') {
+            cargo test --locked --manifest-path "$root/Cargo.toml" --all-features
+          }
+          foreach ($root in 'rhi/d3d12', 'rhi/vulkan', 'tools/conformance', 'tools/hand', 'tools/shaders') {
             cargo clippy --locked --manifest-path "$root/Cargo.toml" --all-targets -- -D warnings
           }
-          cargo clippy --locked --manifest-path rhi/d3d12/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path rhi/d3d12/Cargo.toml --lib
           cargo clippy --locked --manifest-path client/Cargo.toml --workspace --all-targets --features vulkan -- -D warnings
           cargo test --locked --manifest-path client/Cargo.toml --workspace
+
+      - name: Run the external Git consumer with D3D12 WARP
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo clippy --locked --manifest-path tests/consumer/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path tools/check/Cargo.toml --bin consumer
           cargo run --locked --manifest-path tools/check/Cargo.toml --bin consumer -- . warp
+
+  gate:
+    name: Taktvale CI
+    needs: [scope, verify, players, windows, drawing]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every selected job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e '
+            .scope.result == "success" and .verify.result == "success" and
+            all(.players, .windows, .drawing; .result == "success" or .result == "skipped")
+          ' <<< "$RESULTS"
