@@ -124,7 +124,8 @@ the target at the ends of words. Chinese, Japanese and Korean letters
 count twice for their width. Brackets around each message show where a
 text is cut off. Fields, authored breaks and exact cases stay. Each number
 case that the target requires repeats the English `other`. A row stays
-`null` if the longer text exceeds the byte limit.
+`null` if the longer text exceeds the byte limit, and `apply` then leaves
+the cell as it is.
 
 ### List the characters of a language
 
@@ -138,7 +139,8 @@ bash tools/check.sh localize characters de viewer/player/src/words.tsv \
 It prints the characters as `text` and as `ranges`, such as
 `U+0020,U+0030-0039`, for a font subsetting tool. Where `#` prints a number,
 the list has the digits, and for a decimal the minus sign and the separator
-of the language. Break controls are left out. Every cell needs a translation.
+of the language. Break controls are left out. Every cell of the language
+needs a translation.
 The command does not know text that the game supplies, such as player
 names, key labels and numbers in a plain field. Add its characters, those of
 the English fallback and the hyphen that the layout prints at a cut word.
@@ -304,7 +306,9 @@ fn main() {
         compile(&sources).unwrap()
     } else {
         let (module, missing) = compile_draft(&sources).unwrap();
-        println!("cargo:warning=Missing translations: {}", missing.len());
+        if !missing.is_empty() {
+            println!("cargo:warning=Missing translations: {}", missing.len());
+        }
         module
     };
     let out = env::var("OUT_DIR").unwrap();
@@ -589,10 +593,12 @@ closing one when both neighbours are East Asian. Unicode 16 has that rule
 as LB19a.
 
 Soft hyphens, zero-width spaces and word joiners (U+00AD, U+200B and
-U+2060) never reach `text`. A line that breaks at a soft hyphen ends with
-`-`. So does an emergency split between two letters of an alphabetic
-script. The hyphen counts in the width. There is none between East Asian
-characters or beside a digit, or in a column too narrow for it.
+U+2060) never reach `text`. A line that breaks between two letters of an
+alphabetic script ends with `-`, at a soft hyphen and in an emergency. The
+hyphen counts in the width. There is none between East Asian characters or
+beside a digit, a space or another hyphen, or in a column too narrow for it.
+`Line::letters` counts what a player sees of the source. The sum over the
+lines before a page finds the same place again at another width.
 
 The Windows path uses [whole-string extents](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-gettextextentpoint32w)
 with the same GDI font and padding as the cached masks. Probes use a

@@ -11,8 +11,11 @@ pub fn remarks(text: &str, tag: &str) -> Vec<&'static str> {
     }
     if text.match_indices('%').any(|(at, _)| {
         let number = text[..at].trim_end_matches(' ');
+        let control = number
+            .rfind('{')
+            .is_some_and(|i| number[i..].starts_with("{@"));
         number.len() < at
-            && number.ends_with(|c: char| c.is_ascii_digit() || matches!(c, '#' | '}'))
+            && number.ends_with(|c: char| c.is_ascii_digit() || c == '#' || c == '}' && !control)
     }) {
         found.push("ordinary space before %. Remove it or use U+202F or U+00A0");
     }

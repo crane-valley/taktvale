@@ -273,9 +273,10 @@ impl Pattern<'_> {
     fn characters(&self, fields: &BTreeMap<&str, Field>, tag: &str, found: &mut BTreeSet<char>) {
         for part in &self.parts {
             match part {
-                Part::Text(s) => found.extend(s.chars().filter(|c| {
-                    !c.is_control() && !matches!(c, '\u{ad}' | '\u{200b}' | '\u{2060}')
-                })),
+                Part::Text(s) => {
+                    let shown = |c: &char| !c.is_control() && !crate::hidden(*c);
+                    found.extend(s.chars().filter(shown))
+                }
                 Part::Insert(_) => {}
                 Part::Count(k) => {
                     found.extend('0'..='9');

@@ -1,5 +1,6 @@
 //! Left-to-right dialogue using a caller's whole-line advance measurements.
 //! The same breaker serves a font-backed player and an editor's column estimate.
+use super::hidden;
 use std::borrow::Cow;
 use unicode_linebreak::{BreakClass, break_property, linebreaks};
 use unicode_segmentation::UnicodeSegmentation;
@@ -14,6 +15,15 @@ pub struct Line<'a> {
     pub width: u32,
     /// True only for a split inside an otherwise unbreakable word.
     pub emergency: bool,
+}
+impl Line<'_> {
+    /// How many characters of the source a player sees here, spaces aside. The
+    /// lines of a text have the same sum at every width, so the sum of those
+    /// before a page can keep the place of a reader.
+    pub fn letters(&self) -> usize {
+        let shown = |c: &char| !c.is_whitespace() && !hidden(*c);
+        self.source.chars().filter(shown).count()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -113,10 +123,6 @@ struct Boundary {
     hyphen: bool,
 }
 
-fn hidden(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{200b}' | '\u{2060}')
-}
-
 fn letter(c: char) -> bool {
     use BreakClass::*;
     c.is_alphabetic() && matches!(break_property(c as u32), Alphabetic | HebrewLetter)
@@ -211,10 +217,11 @@ fn boundaries(hard: &str, language: &str) -> Vec<Boundary> {
         } else {
             Rank::Ordinary
         };
+        let cut = if left == '\u{ad}' { before } else { Some(left) };
         ends.push(Boundary {
             end,
             rank,
-            hyphen: left == '\u{ad}' || letter(left) && letter(right),
+            hyphen: cut.is_some_and(letter) && letter(right),
         });
     }
     ends
@@ -557,6 +564,19 @@ mod tests {
         assert_eq!((broken[0].width, broken[0].emergency), (10, false));
         assert_eq!(texts(source, "de", 9), ["Das", "Feuerwerk"]);
         assert_eq!(texts("Feuer\u{ad}werk", "de", 5), ["Feue-", "rwerk"]);
+        for (source, expected) in [
+            ("foo-\u{ad}bar", ["foo-", "bar"]),
+            ("foo \u{ad}bar", ["foo", "bar"]),
+            ("漢\u{ad}字", ["漢", "字"]),
+            ("1\u{ad}2", ["1", "2"]),
+        ] {
+            let columns = source.chars().count() as u32 - 3;
+            assert_eq!(texts(source, "de", columns.max(1)), expected);
+        }
+        for columns in 3..=11 {
+            let lines = lines("Das \u{200b}Feuer\u{ad}werk", "de", columns);
+            assert_eq!(lines.iter().map(Line::letters).sum::<usize>(), 12);
+        }
         assert_eq!(
             texts("東京カタカナ12345", "ja", 3).concat(),
             "東京カタカナ12345"
