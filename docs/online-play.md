@@ -171,7 +171,10 @@ handshake is consequently more sensitive to path latency.
 
 Each listener bounds active workers at 24 and simultaneous handshakes
 at 12, including at most eight per IPv4 address or IPv6 /64. Handshakes
-have six-second deadlines. Each forwarding direction has a 16 KiB buffer
+have six-second deadlines. After its handshake a member can hold two
+connections for a player's seat, playing or not, and one for an observer's.
+A direct host refuses a further one, so no member can take every worker.
+Each forwarding direction has a 16 KiB buffer
 and applies backpressure to its input. There is no promise of availability
 under flooding. Use a restricted operator-managed endpoint. Certificate
 distribution, updates and endpoint abuse protection remain operator tasks.
