@@ -54,7 +54,19 @@ impl Fixture {
         let home = tempfile::tempdir()?;
         let root = home.path().join("local builds");
         fs::create_dir(&root)?;
-        let bin = home.path().join("taktvale-phase1/bin");
+        let revision = include_str!("../../../toolchain.lock")
+            .lines()
+            .find_map(|line| line.strip_prefix("RATTLE_REV="))
+            .unwrap();
+        assert!(revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()));
+        let phase = home.path().join("taktvale-phase1");
+        let bootstrap = phase.join(revision).join("rattle/bootstrap");
+        fs::create_dir_all(&bootstrap)?;
+        fs::write(
+            bootstrap.join("check-host.sh"),
+            "exit \"$TEST_HOST_STATUS\"\n",
+        )?;
+        let bin = phase.join("bin");
         fs::create_dir_all(&bin)?;
         fs::write(bin.join("cargo"), CARGO)?;
         fs::set_permissions(bin.join("cargo"), fs::Permissions::from_mode(0o700))?;
@@ -77,6 +89,7 @@ impl Fixture {
             .env("TAKTVALE_STAGE", self.home.path().join("unmanaged"))
             .env("TAKTVALE_BUILD_LANE", "test")
             .env("TAKTVALE_BUILD_KEY", "dev")
+            .env("TEST_HOST_STATUS", "0")
             .env("FAIL", "")
             .arg(dir.join(file))
             .args(args);
@@ -129,6 +142,53 @@ fn fast_rejects_invalid_arguments_before_setup() -> Result<()> {
         assert!(String::from_utf8(failed.stderr)?.contains("regular bundle file"));
     }
     assert!(!f.home.path().join("taktvale-phase1/run.lock").exists());
+    Ok(())
+}
+
+#[test]
+fn fast_forwards_the_bundle_and_job_limit_without_a_bootstrap() -> Result<()> {
+    let f = Fixture::new()?;
+    let root = f.home.path();
+    let tools = root.join("tools");
+    fs::create_dir(&tools)?;
+    let script = tools.join("check.sh");
+    fs::write(&script, include_str!("../../check.sh"))?;
+    fs::write(
+        root.join("toolchain.lock"),
+        "RATTLE_REV=rev\nRATTLE_ASSET=checked.tar.gz\nNIGHTLY=test\nBAZEL_JOBS=8\n",
+    )?;
+    fs::write(
+        tools.join("phase1.sh"),
+        r#"lock="$HOME/taktvale-phase1/run.lock"
+[[ /dev/fd/9 -ef "$lock" ]] || exit 81
+if flock -n "$lock" true; then exit 82; fi
+echo "$*" >> "$HOME/phases"
+"#,
+    )?;
+    fs::write(root.join("-local bundle"), b"fixture")?;
+    for (args, path) in [
+        (&["fast"][..], "taktvale-phase1/downloads/checked.tar.gz"),
+        (&["fast", "-local bundle"], "-local bundle"),
+    ] {
+        passed(
+            f.script(script.to_str().unwrap(), args)
+                .env("TAKTVALE_BAZEL_JOBS", "1")
+                .output()?,
+        );
+        assert!(
+            f.args().ends_with(&[
+                "fast".into(),
+                root.display().to_string(),
+                root.join("taktvale-phase1/rev/rattle")
+                    .display()
+                    .to_string(),
+                "1".into(),
+                "--checked-bundle".into(),
+                root.join(path).display().to_string(),
+            ])
+        );
+    }
+    assert_eq!(f.read("phases"), "bundle --locked\ncheck\n");
     Ok(())
 }
 
@@ -188,6 +248,101 @@ fn quick_shares_one_generation_and_stops_at_the_first_failure() -> Result<()> {
     passed(plan);
     assert_eq!(report["applied"], false);
     assert_eq!(report["entries"][0]["key"], "dev");
+    Ok(())
+}
+
+#[test]
+fn unsupported_hosts_stop_before_cargo_or_a_worker() -> Result<()> {
+    let f = Fixture::new()?;
+    fs::write(f.home.path().join("bundle.tar.gz"), b"unchecked")?;
+    for args in [
+        &["accept", "worker"][..],
+        &["test-worker", "worker"],
+        &["demo", "worker"],
+        &["replay", "worker", "log"],
+        &["all"],
+        &["combat"],
+        &["fast"],
+        &["fast", "bundle.tar.gz"],
+    ] {
+        let output = f
+            .script("check.sh", args)
+            .env("TEST_HOST_STATUS", "47")
+            .output()?;
+        assert_eq!(output.status.code(), Some(47), "{args:?}");
+        assert!(!f.home.path().join("bootstrap").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn standalone_download_does_not_lock_an_unrelated_parent_descriptor() -> Result<()> {
+    let f = Fixture::new()?;
+    let phase = Path::new(env!("CARGO_MANIFEST_DIR")).join("../phase1.sh");
+    passed(
+        Command::new("bash")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", f.home.path())
+            .env("TEST_HOST_STATUS", "47")
+            .arg("-c")
+            .arg(
+                r#"lock="$HOME/taktvale-phase1/run.lock"
+exec 9>"$lock"
+bash "$1" bundle
+[[ $? == 47 ]] && flock -n "$lock" true"#,
+            )
+            .arg("fixture")
+            .arg(phase)
+            .output()?,
+    );
+    Ok(())
+}
+
+#[test]
+fn prepare_checks_the_pinned_probe_before_extracting_or_downloading() -> Result<()> {
+    let f = Fixture::new()?;
+    let bin = f.home.path().join("taktvale-phase1/bin");
+    let git = bin.join("git");
+    fs::write(
+        &git,
+        r#"#!/usr/bin/env bash
+if [[ $1 == --git-dir=source.git && $2 == show && $3 == *:rattle/bootstrap/check-host.sh ]]; then
+  echo 'exit 47'
+else
+  touch "$HOME/unexpected"
+  exit 42
+fi
+"#,
+    )?;
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755))?;
+    for name in ["make", "tar", "curl"] {
+        fs::hard_link(&git, bin.join(name))?;
+    }
+    let output = f.script("phase1.sh", &["prepare", "source.git"]).output()?;
+    assert_eq!(output.status.code(), Some(47));
+    assert!(!f.home.path().join("unexpected").exists());
+    Ok(())
+}
+
+#[test]
+fn missing_setup_points_to_the_pinned_probe() -> Result<()> {
+    let f = Fixture::new()?;
+    fs::write(f.home.path().join("saved bundle"), b"unchecked")?;
+    for args in [
+        &["replay", "worker", "log"][..],
+        &["fast", "saved bundle"],
+        &["fast"],
+        &["all"],
+    ] {
+        let empty = tempfile::tempdir()?;
+        let output = f
+            .script("check.sh", args)
+            .env("HOME", empty.path())
+            .output()?;
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8(output.stderr)?.contains("tools/phase1.sh prepare"));
+    }
     Ok(())
 }
 

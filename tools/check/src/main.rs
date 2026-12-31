@@ -253,6 +253,8 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str, bundle: Option<&Path
         .tempdir_in(rev.parent().context("Missing evidence root")?)?;
     let mut toolchain = toolchain::prepare(suite, root, rattle, dest.path(), bundle)?;
     let dest = dest.keep();
+    // Preserve the same inputs as the workspace even if staging or final checks fail.
+    toolchain.retain(true);
     println!("Evidence: {}", dest.display());
     let rattle = toolchain.rattle.clone();
     let build = audit::Build {
@@ -314,9 +316,6 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str, bundle: Option<&Path
         })();
         let discard = discard_build(suite, result.is_ok(), keep);
         let finish = audit::finish(&work, discard);
-        if !discard || finish.is_err() {
-            toolchain.retain();
-        }
         if let Err(e) = result {
             if let Err(failure) = finish {
                 eprintln!(
@@ -336,6 +335,9 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str, bundle: Option<&Path
         "Compiler changed"
     );
     save(&dest.join("passed.json"), &report)?;
+    if discard_build(suite, true, keep) {
+        toolchain.retain(false);
+    }
     println!("{suite} passed");
     Ok(())
 }

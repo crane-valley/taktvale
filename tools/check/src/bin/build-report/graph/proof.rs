@@ -33,8 +33,12 @@ fn controls(dir: &Path, record: &Value) -> Result<Files> {
         let log = read(&file(dir, &path)?)?;
         let msg = std::str::from_utf8(&log)?;
         ensure!(
-            msg.contains(&format!("error: `{function}` has goals"))
-                && msg.contains(&format!("clause-{clause},")),
+            taktvale_check::diagnostics::failed_goals(
+                msg,
+                "rules/combat/src/lib.rt",
+                function,
+                &[clause]
+            ),
             "Wrong diagnostic for {name}"
         );
         logs.insert(path, digest(&log));
@@ -182,17 +186,27 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let dir = temp.path().canonicalize()?;
         let names = json!(["repeat-hit", "short-dodge"]);
-        fs::write(
-            dir.join("repeat-hit.log"),
-            "error: `contact` has goals clause-unique,",
-        )?;
+        let failure = |function, clause| {
+            json!({
+                "schema":"rattle.proof.v1", "total":1, "code":"tactic_failed", "function":function,
+                "source":{"path":"rules/combat/src/lib.rt","line":44,"column":1,"byte_start":400,"byte_length":0},
+                "goals":[{"name":format!("returns-clause-{clause}"),"clause":clause}]
+            }).to_string()
+        };
+        fs::write(dir.join("repeat-hit.log"), failure("contact", "unique"))?;
         assert!(controls(&dir, &names).is_err());
         fs::write(dir.join("short-dodge.log"), "unrelated failure")?;
         assert!(controls(&dir, &names).is_err());
         fs::write(
             dir.join("short-dodge.log"),
-            "error: `incoming` has goals clause-immune,",
+            format!(
+                "{}\n{}",
+                failure("incoming", "unique"),
+                failure("contact", "immune")
+            ),
         )?;
+        assert!(controls(&dir, &names).is_err());
+        fs::write(dir.join("short-dodge.log"), failure("incoming", "immune"))?;
         assert_eq!(controls(&dir, &names)?.len(), 2);
         assert!(controls(&dir, &json!(["repeat-hit"])).is_err());
         Ok(())

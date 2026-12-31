@@ -4,11 +4,11 @@ To change a mission, replay it and produce a verified ZIP, start with
 [Edit a game on Windows](game-editing.md). You can skip the compiler
 bootstrap below for that workflow.
 
-Use a trusted, dedicated Linux environment with AVX2, about 32 GiB of RAM, network access, and at least 10 GB free for the bootstrap. Allow substantially more space for the full test suite. The initial setup uses Ubuntu 24.04 under WSL 2. It has access to mounted Windows files and is unsuitable for running hostile inputs.
+Use a trusted, dedicated x86-64-v3 Linux environment with GCC 12 or newer, about 32 GiB of RAM, network access, and at least 10 GB free for the bootstrap. Allow substantially more space for the full test suite. The initial setup uses Ubuntu 24.04 under WSL 2. It has access to mounted Windows files and is unsuitable for running hostile inputs.
 
 ## Prepare a fresh environment
 
-Use a Linux terminal, either on Linux itself or inside WSL 2. Install Git, curl, CA certificates, build-essential, musl-tools, pkg-config, libssl-dev and util-linux on Ubuntu. Start in a directory on the Linux filesystem. The first clone below is a normal working copy. The second stores Rattle history without checking out the old compiler revision.
+Use a Linux terminal, either on Linux itself or inside WSL 2. Install Git, curl, CA certificates, build-essential, musl-tools, pkg-config, libssl-dev and util-linux on Ubuntu. Start in a directory on the Linux filesystem. The first clone below is a normal working copy. The second stores Rattle history so setup can extract the pinned revision on Linux.
 
 ```bash
 git clone https://github.com/crane-valley/taktvale.git
@@ -102,6 +102,8 @@ The same settings work with `all`. Choose CPU IDs available to your shell.
 The CPU list uses Linux `taskset`. Without these settings the runner inherits
 its CPU affinity and uses the job count in `toolchain.lock`.
 
+Run `bash tools/phase1.sh prepare <bare-repo>` after a pin change, including before `accept`, `test-worker`, `demo` or `replay` with an archived worker. These commands require the pinned host probe, a working GCC 12 or newer with 64-bit Linux support and an executable temporary directory. Set `TMPDIR` to an executable filesystem if necessary. Test just the probe with `bash tools/phase1.sh host`. You can use an archived worker without rebuilding the compiler.
+
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
 
 The single-suite entry points call the same runner. The first three historical JSON reports describe their original revisions. Their input lists predate the Rust migration. The current runner uses a different fixed-seed generator for arbitrary boards while keeping the deterministic movement fixtures, movement case counts and a separate unit-walk implementation. Compare the recorded input hashes before treating runs as the same corpus.
@@ -109,6 +111,15 @@ The single-suite entry points call the same runner. The first three historical J
 Historical reports identify the original commit and report blob. In `input_sha256`, a key of the form `git-blob:<id>` refers to the exact bytes of a retired source path. Use `git cat-file blob <id> | sha256sum` in Linux to check the digest. For other keys, resolve the path at the recorded commit. The original report remains available with `git cat-file blob <original_report_blob>`.
 
 A complete run prints its evidence path. For `all`, look in `run-1` and `run-2` for the individual artifacts and in the parent for `passed.json`. A single-build suite keeps them together. Each build writes logs and rule metadata before running checks. Only a successful run writes `passed.json`. Use `tools/check.sh demo /absolute/path/to/worker` to run the [two-event fixture](room.md) against a specific archived worker. The bootstrap `status` command only reports bootstrap and smoke checks.
+
+The checker requests `--define=proof_diagnostics=json` for project proofs.
+Each proof control requires a failed build and a single `rattle.proof.v1`
+record with the expected failure code and source path. Function checks
+match all required clauses on that record. AnTT checks validate the UTF-8
+range, line and column, then match the start of the rejected expression and
+its context. They identify the expression, without parsing the rejection message. The `rendered` field
+retains the text for reading. Historical text logs remain evidence for
+their original revisions and cannot satisfy the new controls.
 
 Successful local proof rounds release their private build directories. See
 [build artifact retention](artifact-retention.md) to keep diagnostic builds,
@@ -195,7 +206,7 @@ The test cannot tell whether a comment is needed. Judge that in review. When the
 
 ## Inspect the fork from Windows
 
-The current Rattle fork supports a normal Git for Windows clone. The older compiler revision pinned by Taktvale still contains reserved Windows filenames. Inspect that revision with `git show` or use the Linux snapshot created by `prepare`. Build on the Linux filesystem so symlinks and executable bits are preserved.
+The pinned Rattle fork supports a normal Git for Windows clone. Historical snapshots at the original upstream baseline still contain reserved Windows filenames. Inspect those with `git show` or a Linux checkout. Build on the Linux filesystem so symlinks and executable bits are preserved.
 
 ## Pull request checks
 
@@ -215,13 +226,13 @@ The optional [room server](online-play.md) requires `online-play`. The Linux sui
 
 The [Windows package check](action-package.md#windows) builds a separate executable with a statically linked C runtime and verifies a clean installation on Server Core. It runs on manual dispatch and on pull requests that change `action/package/`, `action/examples/package.rs` or `.github/workflows/ci.yml`.
 
-Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all nine executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory.
+Only changes confined to README.md and Markdown under docs/ stop there. Other changes, scheduled audits and manual runs check all nine executables in one workspace with a single Bazel job. With the pinned Rust toolchain, Cargo, Bazel and the bootstrapped compiler available, use the following command in Linux. Set `RATTLE_ROOT` to the absolute path to the pinned revision's rattle directory. The runner invokes the pinned host probe before building the checked programs, including when you call Cargo directly. The probe needs GCC 12 or newer and an executable temporary directory. It checks the OS and the x86-64-v3 feature level. It cannot check all CPU-model, ABI or kernel assumptions.
 
 ```bash
 cargo run --release --locked --manifest-path tools/check/Cargo.toml -- ci "$PWD" "$RATTLE_ROOT" 1
 ```
 
-Pull requests use the [checked Linux release](https://github.com/crane-valley/rattle/releases/tag/cv-rattle-3237c1496bb7-1).
+Pull requests use the [checked Linux release](https://github.com/crane-valley/rattle/releases/tag/cv-rattle-75d8fe92eedc-1).
 CI verifies the GitHub release attestation and the pinned SHA-256 digests in
 `toolchain.lock` before using any records. A missing or mismatched record fails
 the build. There are no partial cache matches or PR-writable proof stores.
@@ -229,7 +240,7 @@ the build. There are no partial cache matches or PR-writable proof stores.
 Rattle's `checked=take` trusts the producer of the logic and standard library
 records. It does not recheck them. The root module and all project code,
 program theorems, verdicts and negative controls run on every code change.
-See the [threat model](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md).
+See the [threat model](https://github.com/crane-valley/rattle/blob/75d8fe92eedc398af420475882a6702f9f5031f2/rattle/docs/THREAT_MODEL.md).
 
 Manual runs and the Sunday 03:17 UTC audit use only the authenticated bootstrap
 compiler and rebuild without records. Run this path against the exact release

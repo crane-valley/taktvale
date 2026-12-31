@@ -1,6 +1,7 @@
 use super::*;
 use anyhow::bail;
 use std::collections::BTreeSet;
+use taktvale_check::diagnostics::{failed_goals, rejected_proof};
 
 pub fn bazel(work: &Path) -> Command {
     let mut cmd = Command::new("bazel");
@@ -171,6 +172,7 @@ pub fn build(work: &Path, options: Build<'_>, targets: &[&str], log: &Path) -> R
     cmd.args([
         "build",
         &format!("--jobs={}", options.jobs),
+        "--define=proof_diagnostics=json",
         if options.checked {
             "--define=checked=take"
         } else {
@@ -217,46 +219,58 @@ pub fn controls(
         let path = work.join("formats/room_v1/frames/specs/Lib.antt");
         let source = fs::read_to_string(&path)?;
         let log = dest.join("lost-prefix.log");
+        ensure!(
+            source.matches("traces first.1 next.1").count() == 1,
+            "Cannot apply lost-prefix"
+        );
         fs::write(&path, source.replace("traces first.1 next.1", "next.1"))?;
         let result = build(work, options, &[WORKER], &log);
         fs::write(&path, source)?;
         let text = fs::read_to_string(&log)?;
+        let proof = "formats/room_v1/frames/proofs/Lib.antt";
         ensure!(
             result? == Some(1)
-                && text.contains("split m s (x ∷ xs) b p h")
-                && text.contains("the equations do not join"),
+                && rejected_proof(
+                    &text,
+                    proof,
+                    &fs::read_to_string(work.join(proof))?,
+                    (
+                        "split m s (x ∷ xs) b p h = ",
+                        "cc only (split m (step m s x).0 xs b p h)"
+                    )
+                ),
             "Missing split proof failure, see {}",
             log.display()
         );
         passed.push("lost-prefix");
-        for (case, before, after, proof, diagnostic) in [
+        for (case, before, after, proof, anchor) in [
             (
                 "read-overwrite",
                 "fill(bytes.split_at_mut(n)",
                 "fill(bytes.split_at_mut(0)",
                 "Lib.antt",
-                "split_at_mut.ensures.front",
+                ("", "cc only (k.split_at_mut.ensures.front,"),
             ),
             (
                 "write-duplicate",
                 "send(bytes.split_at(n)",
                 "send(bytes.split_at(0)",
                 "Lib.antt",
-                "k.split_at.ensures.rest",
+                ("k.split_at.ensures.rest ∙ ", "take-drop n b"),
             ),
             (
                 "swapped-id",
                 "status, count, h.8",
                 "status, count, (h.8.1, h.8.0)",
                 "Lib.antt",
-                "k.prefix-head.ensures.exact",
+                ("", "k.prefix-head.ensures.exact"),
             ),
             (
                 "weak-exit",
                 "specs.Clean (specs.all_calls io.log)",
                 "specs.Ready (specs.all_calls io.log)",
                 "Guarantee.antt",
-                "worker_claim = refl",
+                ("worker_claim = ", "refl"),
             ),
         ] {
             let path = work.join("bin/worker/src/main.rt");
@@ -267,41 +281,46 @@ pub fn controls(
             let result = build(work, options, &[WORKER], &log);
             fs::write(&path, source)?;
             let text = fs::read_to_string(&log)?;
+            let proof = format!("bin/worker/proofs/{proof}");
             ensure!(
                 result? == Some(1)
-                    && text.contains("error:")
-                    && text.contains(&format!("--> bin/worker/proofs/{proof}:"))
-                    && text.contains(diagnostic),
+                    && rejected_proof(
+                        &text,
+                        &proof,
+                        &fs::read_to_string(work.join(&proof))?,
+                        anchor
+                    ),
                 "Unexpected diagnostic for {case}, see {}",
                 log.display()
             );
             passed.push(case);
         }
     }
-    for &(target, case, path, before, after, function, clause) in EDITS {
+    for &(target, case, file, before, after, function, clause) in EDITS {
         if !targets.contains(&target) {
             continue;
         }
-        let path = work.join(path);
+        let path = work.join(file);
         let source = fs::read_to_string(&path)?;
         ensure!(source.matches(before).count() == 1, "Cannot apply {case}");
         let log = dest.join(format!("{case}.log"));
         fs::write(&path, source.replace(before, after))?;
         // Both the worker and respond consume the exact step contract. Build the
         // library directly so parallel scheduling cannot hide respond's diagnostic.
-        let check = if case == "weak-step" {
-            "//formats/room_v1/frames:frames"
+        let (check, reported) = if case == "weak-step" {
+            ("//formats/room_v1/frames:frames", FRAMES)
         } else {
-            target
+            (target, file)
         };
         let result = build(work, options, &[check], &log);
         fs::write(&path, source)?;
         let text = fs::read_to_string(&log)?;
-        if result? != Some(1)
-            || !text.contains(&format!("error: `{function}` has goals"))
-            || !text.contains(&format!("clause-{clause},"))
-            || (case == "overlap" && !text.contains("clause-path,"))
-        {
+        let clauses: &[&str] = if case == "overlap" {
+            &[clause, "path"]
+        } else {
+            &[clause]
+        };
+        if result? != Some(1) || !failed_goals(&text, reported, function, clauses) {
             bail!("Unexpected diagnostic for {case}, see {}", log.display());
         }
         println!("Rejected {case} at {function}/{clause}");

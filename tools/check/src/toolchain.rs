@@ -8,10 +8,20 @@ pub struct Toolchain {
     private: Option<TempDir>,
 }
 
+fn check_host(probe: &Path) -> Result<()> {
+    let status = Command::new("bash")
+        .arg("--")
+        .arg(probe)
+        .status()
+        .context("Cannot run Rattle host probe")?;
+    ensure!(status.success(), "Rattle host probe failed: {status}");
+    Ok(())
+}
+
 impl Toolchain {
-    pub fn retain(&mut self) {
-        if let Some(private) = self.private.take() {
-            println!("Retained toolchain: {}", private.keep().display());
+    pub fn retain(&mut self, keep: bool) {
+        if let Some(private) = &mut self.private {
+            private.disable_cleanup(keep);
         }
     }
 }
@@ -71,6 +81,7 @@ pub fn prepare(
 ) -> Result<Toolchain> {
     let mode = mode(suite, bundle.is_some())?;
     let Some(bundle) = bundle else {
+        check_host(&original.join("bootstrap/check-host.sh"))?;
         return Ok(Toolchain {
             rattle: original.to_owned(),
             evidence: json!({"mode": mode}),
@@ -82,12 +93,16 @@ pub fn prepare(
     let recipe = pin(&lock, "RATTLE_RECIPE")?;
     let bundle_sha = pin(&lock, "RATTLE_BUNDLE_SHA")?;
     let proofs_sha = pin(&lock, "RATTLE_PROOFS_SHA")?;
+    let platform = pin(&lock, "RATTLE_PLATFORM")?;
+    let compiler_sha = pin(&lock, "RATTLE_COMPILER_SHA")?;
     let original = std::path::absolute(original)?;
     let parent = original.parent().context("Missing revision")?;
     ensure!(parent.ends_with(revision), "Unexpected Rattle source");
 
     // Hash a private snapshot so a replaced download cannot change what tar reads.
-    let private = tempfile::tempdir_in(dest)?;
+    let private = tempfile::Builder::new()
+        .prefix("toolchain-")
+        .tempdir_in(dest)?;
     let archive = private.path().join("bundle.tar.gz");
     fs::copy(bundle, &archive).with_context(|| bundle.display().to_string())?;
     verify(&archive, bundle_sha)?;
@@ -97,17 +112,25 @@ pub fn prepare(
     unpack(
         &archive,
         &build,
-        &["BUILD-INFO", "rattle", "checked.tar.gz"],
+        &["BUILD-INFO", "rattle", "check-host.sh", "checked.tar.gz"],
     )?;
     fs::remove_file(archive)?;
     let info = fs::read_to_string(build.join("BUILD-INFO"))?;
     ensure!(
-        pin(&info, "source")? == revision && pin(&info, "recipe")? == recipe,
-        "Unexpected Rattle source or recipe"
+        pin(&info, "source")? == revision
+            && pin(&info, "recipe")? == recipe
+            && pin(&info, "platform")? == platform,
+        "Unexpected Rattle source, recipe or platform"
     );
-    verify(&build.join("rattle"), pin(&lock, "RATTLE_COMPILER_SHA")?)?;
+    let probe = build.join("check-host.sh");
+    ensure!(
+        fs::read(&probe)? == fs::read(original.join("bootstrap/check-host.sh"))?,
+        "Unexpected Rattle host probe"
+    );
+    verify(&build.join("rattle"), compiler_sha)?;
     let proofs = build.join("checked.tar.gz");
     verify(&proofs, proofs_sha)?;
+    check_host(&probe)?;
     unpack(&proofs, &build, &["checked"])?;
     fs::remove_file(proofs)?;
 
@@ -144,13 +167,19 @@ fn independent_suites_never_use_records() -> Result<()> {
 }
 
 #[test]
-fn a_verified_bundle_must_match_the_pins() -> Result<()> {
+fn a_verified_bundle_must_match_the_pins_and_host_probe() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path();
     let original = path.join("rev/rattle");
-    fs::create_dir_all(&original)?;
+    let probe = original.join("bootstrap/check-host.sh");
+    fs::create_dir_all(original.join("bootstrap"))?;
+    fs::write(&probe, b"exit 0\n")?;
+    fs::copy(&probe, path.join("check-host.sh"))?;
     fs::write(path.join("rattle"), b"other")?;
-    fs::write(path.join("BUILD-INFO"), "source=rev\nrecipe=recipe\n")?;
+    fs::write(
+        path.join("BUILD-INFO"),
+        "source=rev\nrecipe=recipe\nplatform=linux-x86_64-v3\n",
+    )?;
     fs::create_dir(path.join("checked"))?;
     fs::write(path.join("checked/record"), b"proof")?;
     let tar = |args: &[&str]| {
@@ -162,18 +191,31 @@ fn a_verified_bundle_must_match_the_pins() -> Result<()> {
     };
     ensure!(tar(&["checked.tar.gz", "checked", "rattle"])?.success());
     fs::write(path.join("rattle"), b"compiler")?;
-    ensure!(tar(&["bundle", "BUILD-INFO", "rattle", "checked.tar.gz"])?.success());
+    let package = || {
+        tar(&[
+            "bundle",
+            "BUILD-INFO",
+            "rattle",
+            "check-host.sh",
+            "checked.tar.gz",
+        ])
+    };
+    ensure!(package()?.success());
     let bundle = path.join("bundle");
     let lock = path.join("toolchain.lock");
     let compiler = hash(&path.join("rattle"))?;
     let proofs = hash(&path.join("checked.tar.gz"))?;
     let bundle_sha = hash(&bundle)?;
     let pins = format!(
-        "RATTLE_REV=rev\nRATTLE_RECIPE=recipe\n\
+        "RATTLE_REV=rev\nRATTLE_RECIPE=recipe\nRATTLE_PLATFORM=linux-x86_64-v3\n\
          RATTLE_BUNDLE_SHA={bundle_sha}\nRATTLE_COMPILER_SHA={compiler}\nRATTLE_PROOFS_SHA={proofs}\n",
     );
     let load = |suite| prepare(suite, path, &original, path, Some(&bundle));
     for (stale, cause) in [
+        (
+            pins.replace("linux-x86_64-v3", "linux-x86_64-avx2"),
+            "platform",
+        ),
         (pins.replace("=recipe", "=other"), "recipe"),
         (pins.replace(&compiler, &proofs), "Digest mismatch"),
         (pins.replace(&proofs, &compiler), "Digest mismatch"),
@@ -182,7 +224,10 @@ fn a_verified_bundle_must_match_the_pins() -> Result<()> {
         assert!(load("fast").is_err_and(|e| e.to_string().contains(cause)));
     }
     fs::write(&lock, &pins)?;
-    let snapshot = load("fast")?;
+    fs::write(&probe, b"other")?;
+    assert!(load("ci").is_err_and(|e| e.to_string().contains("host probe")));
+    fs::write(&probe, b"exit 0\n")?;
+    let mut snapshot = load("fast")?;
     assert_eq!(
         snapshot.evidence,
         json!({"mode":"take","recipe":"recipe","bundle_sha256":bundle_sha,"proofs_sha256":proofs})
@@ -194,8 +239,41 @@ fn a_verified_bundle_must_match_the_pins() -> Result<()> {
     assert_eq!(fs::read(snapshot.rattle.join("build/rattle"))?, b"compiler");
     assert!(!original.join("build").exists());
     let private = snapshot.rattle.clone();
+    snapshot.retain(true);
+    snapshot.retain(false);
     drop(snapshot);
     assert!(!private.exists());
+
+    let failed = run("fast", path, &original, "1", Some(&bundle));
+    assert!(failed.is_err_and(|e| e.downcast_ref::<std::io::Error>().is_some()));
+    let evidence = fs::read_dir(path)?
+        .flatten()
+        .find(|entry| entry.file_name().as_encoded_bytes().starts_with(b"fast-"))
+        .context("Expected evidence from failed staging")?;
+    assert!(
+        fs::read_dir(evidence.path())?
+            .flatten()
+            .any(|d| d.path().join("rattle/build/rattle").is_file())
+    );
+
+    fs::write(&probe, b"exit 47\n")?;
+    fs::copy(&probe, path.join("check-host.sh"))?;
+    ensure!(package()?.success());
+    fs::write(&lock, pins.replace(&bundle_sha, &hash(&bundle)?))?;
+    assert!(load("fast").is_err_and(|e| e.to_string().contains("host probe failed")));
+    Ok(())
+}
+
+#[test]
+fn direct_builds_require_a_supported_host_before_staging() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let rattle = root.join("rev/rattle");
+    fs::create_dir_all(rattle.join("bootstrap"))?;
+    fs::write(rattle.join("bootstrap/check-host.sh"), "exit 47\n")?;
+    let result = run("combat", root, &rattle, "1", None);
+    assert!(result.is_err_and(|e| e.to_string().contains("host probe")));
+    assert_eq!(fs::read_dir(root)?.count(), 1);
     Ok(())
 }
 
@@ -203,11 +281,18 @@ fn a_verified_bundle_must_match_the_pins() -> Result<()> {
 fn bad_downloads_fail_before_extraction() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path();
-    fs::write(
-        path.join("toolchain.lock"),
-        "RATTLE_REV=rev\nRATTLE_RECIPE=recipe\nRATTLE_BUNDLE_SHA=wrong\nRATTLE_PROOFS_SHA=wrong\n",
-    )?;
+    let lock = path.join("toolchain.lock");
+    let pins = "RATTLE_REV=rev\nRATTLE_RECIPE=recipe\nRATTLE_BUNDLE_SHA=wrong\n\
+                RATTLE_PROOFS_SHA=wrong\nRATTLE_PLATFORM=linux-x86_64-v3\nRATTLE_COMPILER_SHA=wrong\n";
     let bundle = path.join("bundle");
+    for line in pins.lines() {
+        let key = line.split_once('=').unwrap().0;
+        fs::write(&lock, pins.replace(line, ""))?;
+        let result = run("fast", path, &path.join("rev/rattle"), "1", Some(&bundle));
+        assert!(result.is_err_and(|e| e.to_string() == format!("Missing {key}")));
+        assert_eq!(fs::read_dir(path)?.count(), 1);
+    }
+    fs::write(&lock, pins)?;
     fs::write(&bundle, b"invalid")?;
     let result = run("fast", path, &path.join("rev/rattle"), "1", Some(&bundle));
     assert!(result.is_err_and(|e| e.to_string().contains("Digest mismatch")));

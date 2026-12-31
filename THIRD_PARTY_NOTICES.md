@@ -4,11 +4,11 @@ The [Apache License 2.0](LICENSE) covers original Taktvale work. Each dependency
 
 ## Rattle and AnTT
 
-[toolchain.lock](toolchain.lock) pins the [Rattle source tree](https://github.com/crane-valley/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Rattle is copyright 2026 Anthropic PBC. See the upstream [license](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/LICENSE) and [notice index](https://github.com/crane-valley/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/NOTICE) for the compiler, libraries, AnTT, x86 model and third-party ports.
+[toolchain.lock](toolchain.lock) pins the [Rattle source tree](https://github.com/crane-valley/rattle/tree/75d8fe92eedc398af420475882a6702f9f5031f2). Rattle is copyright 2026 Anthropic PBC. The Crane Valley fork adds proof diagnostics, distribution checks and host detection. See the upstream [license](https://github.com/crane-valley/rattle/blob/75d8fe92eedc398af420475882a6702f9f5031f2/LICENSE) and [notice index](https://github.com/crane-valley/rattle/blob/75d8fe92eedc398af420475882a6702f9f5031f2/NOTICE) for the compiler, libraries, AnTT, x86 model and third-party ports.
 
 The [test generator](tools/check/src/main.rs) adapts the upstream stream-copy example for a one-byte echo buffer. It marks the modified sources and copies the Rattle license and notice into the generated package. Preserve those files when redistributing the example. For a worker executable, check which library code is included and collect its applicable notices. The compiler and proof records are separate build inputs. Keep their accompanying licenses and notices with any redistributed copies.
 
-The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://github.com/crane-valley/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/tests/programs/cat/proofs) for framed Room exchanges, short transfers and the worker entry point. The adapted files carry the upstream copyright and Apache-2.0 identifier.
+The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://github.com/crane-valley/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/cat/proofs) for framed Room exchanges, short transfers and the worker entry point. The adapted files carry the upstream copyright and Apache-2.0 identifier.
 
 ## Rust packages
 
