@@ -94,7 +94,8 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
     }
 
     /// `None` while the device is lost. The player sees nothing new then, so a
-    /// game that can stop its clock should do so.
+    /// game that can stop its clock should do so, and leave out the first step
+    /// after that, which holds the time it took to open the device.
     pub fn get(&mut self) -> Option<&mut Open<D, R>> {
         self.open.as_mut()
     }

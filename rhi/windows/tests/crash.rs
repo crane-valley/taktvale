@@ -57,6 +57,11 @@ fn a_child_ends_the_way_its_parent_asks() {
         return;
     };
     let folder = PathBuf::from(folder);
+    if way == "denied" {
+        crash::keep(&folder, "Bellback 1.1").unwrap_err();
+        crash::keep(&folder.join("own"), "Bellback 1.2").unwrap();
+        return;
+    }
     // SAFETY: The filter has the right type and stays as long as the process.
     unsafe { SetUnhandledExceptionFilter(Some(earlier)) };
     crash::keep(&folder, "Bellback 1.2").unwrap();
@@ -198,6 +203,22 @@ fn a_stack_overflow_still_leaves_a_report() {
     let (text, _) = only_report("overflow", FILTERED);
     assert!(text.contains("\nexception c00000fd at "), "{text}");
     leads_to(&text, fall as *const c_void)
+}
+
+#[test]
+fn a_folder_that_takes_no_files_is_refused_and_another_one_can_follow() {
+    let folder = fresh("denied");
+    fs::create_dir_all(folder.join("own")).unwrap();
+    let everyone = |rule: &[&str]| {
+        let done = Command::new("icacls").arg(&folder).args(rule).output();
+        assert!(done.unwrap().status.success())
+    };
+    everyone(&["/deny", "*S-1-1-0:(WD)"]);
+    end("denied", &folder, 0);
+    everyone(&["/remove:d", "*S-1-1-0"]);
+    assert_eq!(names(&folder), ["own"]);
+    assert!(names(&folder.join("own")).is_empty());
+    fs::remove_dir_all(folder).unwrap()
 }
 
 #[test]
