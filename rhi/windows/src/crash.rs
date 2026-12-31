@@ -71,9 +71,10 @@ static WRITER: AtomicU32 = AtomicU32::new(0);
 /// An error sets nothing up. It means that no file can be made in the folder,
 /// that its path is too long or that this is a second call.
 pub fn keep(folder: &Path, about: &str) -> io::Result<()> {
+    if REPORTS.get().is_some() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
     let folder = absolute(folder)?;
-    fs::create_dir_all(&folder)?;
-    trim(&folder)?;
     let full: Vec<u16> = folder.join(NAME).as_os_str().encode_wide().collect();
     let mut path = [0; MAX_PATH as usize];
     if full.len() >= path.len() {
@@ -83,6 +84,7 @@ pub fn keep(folder: &Path, about: &str) -> io::Result<()> {
         ));
     }
     path[..full.len()].copy_from_slice(&full);
+    fs::create_dir_all(&folder)?;
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
         ..Default::default()
@@ -96,6 +98,7 @@ pub fn keep(folder: &Path, about: &str) -> io::Result<()> {
     let name = full.len() - NAME.len();
     let reports = Reports { head, path, name };
     drop(reports.begin(FILE_FLAG_DELETE_ON_CLOSE)?);
+    trim(&folder)?;
     REPORTS
         .set(reports)
         .map_err(|_| io::ErrorKind::AlreadyExists)?;
@@ -291,7 +294,7 @@ unsafe fn walk(file: &mut File, from: &CONTEXT) -> io::Result<()> {
         if pc == 0 && n > 0 {
             break;
         }
-        // A return address can lie behind the end of the function that called.
+        // A return address is behind the call, which can be the next line already.
         writeln!(file, "{}", Place(pc as usize - usize::from(n > 0)))?;
         let (mut base, mut data, mut frame) = (0, null_mut(), 0);
         // SAFETY: The tables belong to loaded code, and the stack above is alive. A
@@ -317,7 +320,8 @@ impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let address = self.0 as *const c_void;
         let mut region = MEMORY_BASIC_INFORMATION::default();
-        let mut path = [0; MAX_PATH as usize];
+        // The name of the volume here is longer than the letter of a drive.
+        let mut path = [0; 2 * MAX_PATH as usize];
         // SAFETY: Both calls only ask about the address and fill the buffers.
         let length = unsafe {
             VirtualQuery(Some(address), &mut region, size_of_val(&region));
