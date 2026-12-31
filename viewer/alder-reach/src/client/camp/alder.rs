@@ -228,7 +228,7 @@ pub fn build(lean: bool) -> Land {
     let (mut mesh, mut near) = (Mesh::default(), Mesh::default());
     backdrop(&mut mesh, lean);
     scenery(&mut near, lean);
-    mesh.lights = near.lights;
+    mesh.lights.extend(near.lights);
     Land {
         mesh,
         patches: patches(&near.data),
