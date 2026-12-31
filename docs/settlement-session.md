@@ -91,8 +91,9 @@ The clock runs 60 ticks a second while a builder is connected. It does not make 
 for a stall. A builder can open a region with
 `{"set":{"chunk":1,"mode":"active"}}` at the present tip, but cannot set the clock
 or acknowledge. The host acknowledges finished orders itself, up to four with each
-commit. A disconnect leaves the village as it is. The player joins again with
-the same command.
+commit. Each builder may change the village ten times a second. Further orders
+wait. A disconnect leaves the village as it is. The player joins again with the
+same command.
 
 ## Keep a replay
 

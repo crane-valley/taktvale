@@ -67,7 +67,7 @@ fn a_plan_continues_in_a_reopened_or_moved_world() {
         drop(disk.create(stop));
         let file = disk.0.join("moved");
         disk.open().export(&file).unwrap();
-        let moved = Store::unpack(&fs::read(&file).unwrap()).unwrap();
+        let moved = Store::import(&file).unwrap();
         for mut store in [disk.open(), moved.create(&disk.0.join("copy")).unwrap()] {
             if stop == 8 {
                 assert_eq!(store.camp().pending(1).unwrap().len(), 2);

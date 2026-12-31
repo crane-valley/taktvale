@@ -193,11 +193,15 @@ impl<W: World> Guest<W> {
 
     /// Looks once at the host, never waits and replays for a short time at most.
     pub fn poll(&mut self) -> io::Result<News<W>> {
-        self.watch(&mut |_, _| {})
+        self.watch(&mut |_, _| Ok(()))
     }
 
-    /// Like [`Guest::poll`]. Shows every event with the world before it.
-    pub fn watch(&mut self, before: &mut dyn FnMut(&W, W::Event)) -> io::Result<News<W>> {
+    /// Like [`Guest::poll`]. Shows every event with the world before it. An event
+    /// that `before` refuses does not enter the world, and the session is over.
+    pub fn watch(
+        &mut self,
+        before: &mut dyn FnMut(&W, W::Event) -> io::Result<()>,
+    ) -> io::Result<News<W>> {
         let mut news = News {
             events: vec![],
             answers: vec![],
@@ -296,7 +300,7 @@ impl<W: World> Guest<W> {
         &mut self,
         mut batch: Batch,
         news: &mut News<W>,
-        before: &mut dyn FnMut(&W, W::Event),
+        before: &mut dyn FnMut(&W, W::Event) -> io::Result<()>,
     ) -> io::Result<()> {
         let journal = self
             .journal
@@ -305,7 +309,7 @@ impl<W: World> Guest<W> {
         let rest = &batch.events[batch.used..];
         if let Some(&length) = rest.first() {
             let event = rest.get(..1 + usize::from(length)).unwrap_or(rest);
-            before(journal.world(), W::read(&event[1..])?);
+            before(journal.world(), W::read(&event[1..])?)?;
             journal.replay(event, |_, event, effect| news.events.push((event, effect)))?;
             batch.used += event.len();
             if !self.joined {

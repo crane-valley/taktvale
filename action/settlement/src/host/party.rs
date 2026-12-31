@@ -24,7 +24,7 @@ impl Hosted for Camp {
 pub struct Host {
     session: Session<Camp>,
     clock: Clock,
-    next_order: [Option<Instant>; 2],
+    next_order: [Option<Instant>; 4],
     next_tick: Option<Instant>,
 }
 
@@ -62,7 +62,7 @@ impl Host {
         Ok(Self {
             session,
             clock,
-            next_order: [None; 2],
+            next_order: [None; 4],
             next_tick: None,
         })
     }
@@ -136,11 +136,11 @@ impl Host {
 
     fn next(&mut self) -> Option<Taken> {
         let now = Instant::now();
-        let racing = self.clock == Clock::Race;
+        let guided = self.clock == Clock::Guided;
         let due = self.next_order;
         self.session.take(|seat, request| {
             *request == Request::Ready
-                || !racing
+                || guided
                 || due[usize::from(seat - 1)].is_none_or(|due| now >= due)
         })
     }
@@ -160,12 +160,12 @@ impl Host {
                 self.session.drop_peer(taken.peer);
                 continue;
             };
-            if self.clock == Clock::Race {
-                self.next_order[usize::from(taken.seat - 1)] = Some(Instant::now() + ORDER);
-            }
             let outcome = self.judge(Role::of(taken.seat), *at, input);
             if outcome == Outcome::Applied {
                 self.commit(input)?;
+                if self.clock != Clock::Guided {
+                    self.next_order[usize::from(taken.seat - 1)] = Some(Instant::now() + ORDER);
+                }
             }
             self.session.answer(&taken, outcome.code());
         }

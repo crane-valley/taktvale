@@ -26,7 +26,8 @@ Implement `World` for the state of the game.
 - `digest` covers the whole state.
 - `FORMAT` names the game and the version of its bytes. `RULES` is the digest
   that `taktvale_host::rules::write` leaves in `OUT_DIR` from the build script.
-- `CHECK` is the most events between two states that the host proves to a guest.
+- `CHECK` is the most events between two states that the host proves to a guest
+  that keeps up. One that fell behind gets the next proof when it has caught up.
 
 `Journal` is then the store of the host, the copy of a guest and the preview of
 a tool. `Session` serves guests over the journal. The game takes their requests
@@ -72,7 +73,7 @@ the same bytes on Windows and Linux.
 | Limit | Value |
 | --- | --- |
 | Start | 256 KiB |
-| Log | 256 MiB, about 110 hours of a village at its highest rate of orders or 490 hours at the measured average |
+| Log | 256 MiB, about 55 hours of a village with four builders at the highest rate of orders or 490 hours at the measured average |
 | Emberford | 4 bytes a turn, 144,000 bytes for 36,000 turns |
 
 A full log stops the host with an error and applies nothing. There is no way yet

@@ -9,6 +9,8 @@ mod exchange;
 pub mod host;
 mod order;
 pub use order::Progress;
+#[cfg(feature = "host")]
+mod race;
 mod regions;
 pub mod replay;
 use serde::{Deserialize, Serialize};

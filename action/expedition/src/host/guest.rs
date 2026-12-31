@@ -67,18 +67,17 @@ impl Guest {
             self.sent.push_back(code);
         }
         let (slot, sent) = (self.slot, &mut self.sent);
-        let mut heeded = true;
         let news = self.session.watch(&mut |world, commands| {
             let own = match sent.pop_front() {
                 Some(GUIDED) => Some(world.game().scripted()[slot]),
                 Some(code) => Input::unpack(code).ok(),
                 None => None,
             };
-            heeded &= own == Some(commands[slot]);
+            if own != Some(commands[slot]) {
+                return Err(invalid("The host did not play the input of this player"));
+            }
+            Ok(())
         })?;
-        if !heeded {
-            return Err(invalid("The host did not play the input of this player"));
-        }
         let players = self.session.seats();
         let turns = news.events.into_iter();
         Ok(turns

@@ -175,8 +175,7 @@ impl<W: World> Journal<W> {
         out
     }
 
-    /// Replays a world from [`Journal::pack`] and checks every byte that it names.
-    pub fn unpack(bytes: &[u8]) -> io::Result<Self> {
+    pub(crate) fn unpack(bytes: &[u8]) -> io::Result<Self> {
         let mut fields = Reader::new(bytes);
         if &fields.array()? != MAGIC {
             return Err(invalid("Expected a Taktvale world"));

@@ -270,6 +270,22 @@ fn a_guest_that_breaks_the_protocol_is_dropped() {
     }
     assert!(busy.kept(&mut host));
     assert!(host.traffic().received < 2048);
+
+    let mut full = Raw::new(&mut host, 2);
+    assert!(full.kept(&mut host));
+    for _ in 0..16 {
+        full.send(&Message::Sync);
+    }
+    let start = Instant::now();
+    while host.traffic().received < 2048 && start.elapsed() < Duration::from_millis(50) {
+        host.poll().unwrap();
+    }
+    let lost = host.traffic().lost;
+    drop(full);
+    while host.traffic().lost == lost {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        host.poll().unwrap();
+    }
 }
 
 #[test]

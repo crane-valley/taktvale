@@ -178,6 +178,36 @@ fn a_racer_may_order_ten_times_a_second() {
 }
 
 #[test]
+fn a_builder_may_change_the_village_ten_times_a_second() {
+    let mut host = Host::listen(found(&sample().map).unwrap(), 0, Clock::Live).unwrap();
+    let spent = with(&mut host, |port| {
+        let mut one = Guest::join(port, Role::Builder(1), &mut None, NEVER).unwrap();
+        let mut act = |input| {
+            let start = std::time::Instant::now();
+            let outcome = one.request(Some(input)).unwrap().outcome;
+            (outcome, start.elapsed())
+        };
+        for _ in 0..20 {
+            assert_eq!(act(gather(2)).0, Outcome::Forbidden);
+        }
+        let open = Input::Set {
+            chunk: 0,
+            mode: Mode::Active,
+        };
+        [(); 4].map(|()| act(open))
+    });
+    assert!(
+        spent
+            .iter()
+            .all(|(outcome, _)| *outcome == Outcome::Applied)
+    );
+    assert!(spent[0].1 < Duration::from_millis(90));
+    assert!(
+        spent[1..].iter().map(|(_, time)| *time).sum::<Duration>() >= Duration::from_millis(290)
+    );
+}
+
+#[test]
 fn a_builder_may_have_seen_a_slightly_older_village() {
     let mut store = found(&sample().map).unwrap();
     store

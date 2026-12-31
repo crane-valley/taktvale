@@ -241,7 +241,7 @@ fn stock_can_be_taken_after_moving_the_closed_world() {
     let file = root.path().with_file_name("closed.tvc");
     s.export(&file).unwrap();
     let new_root = Scratch::new();
-    let mut other = Store::unpack(&fs::read(&file).unwrap())
+    let mut other = Store::import(&file)
         .unwrap()
         .create(&new_root.path())
         .unwrap();

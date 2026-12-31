@@ -153,6 +153,7 @@ impl Host {
         let tick = self.log().position().at;
         let deadline = Instant::now() + TURN_BUDGET;
         let mut waiting = self.connected();
+        let mut late = false;
         loop {
             while let Some(taken) = self.session.take(|seat, request| {
                 matches!(request, Request::Submit { .. }) && waiting & (1 << (seat - 1)) != 0
@@ -176,7 +177,7 @@ impl Host {
             if waiting == 0 {
                 break;
             }
-            if Instant::now() >= deadline {
+            if late {
                 for seat in (1..=4).filter(|seat| waiting & (1 << (seat - 1)) != 0) {
                     self.session.drop_seat(seat);
                 }
@@ -185,8 +186,9 @@ impl Host {
             if stop() {
                 return Ok(None);
             }
-            if !self.session.poll()? {
-                self.session.wait(waiting)?;
+            late = Instant::now() >= deadline;
+            if !self.session.poll()? && !late {
+                self.session.wait(waiting);
             }
         }
         let players = self.connected() | u8::from(self.player);

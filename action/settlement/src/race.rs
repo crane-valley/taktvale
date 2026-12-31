@@ -19,7 +19,7 @@ fn timber(pack: Stock) -> u16 {
 
 impl Race {
     pub const BOARDS: u8 = 2;
-    pub(super) fn check(camp: &Camp) -> io::Result<()> {
+    pub(crate) fn check(camp: &Camp) -> io::Result<()> {
         let map = Plan::read(crate::SAMPLE.as_bytes()).map_err(invalid)?.map;
         let bad = || invalid("Use a fresh Alder Reach settlement or resume a compatible race");
         if camp.map() != &map

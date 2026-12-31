@@ -237,7 +237,8 @@ fn a_guest_does_not_accept_another_input_in_its_name() {
         let order = (code != GUIDED).then(|| Input::unpack(code).unwrap());
         let guest = thread::spawn(move || {
             let mut guest = Guest::join(port, 1, false, &mut None, NEVER).unwrap();
-            guest.next(|| order, NEVER).map(|_| ())
+            let refused = guest.next(|| order, NEVER).is_err();
+            (refused, guest.log().boundary())
         });
         let mut wait = |wanted: fn(&Request) -> bool| loop {
             host.poll().unwrap();
@@ -252,7 +253,7 @@ fn a_guest_does_not_accept_another_input_in_its_name() {
         };
         wait(|request| *request == Request::Ready);
         wait(|request| matches!(request, Request::Submit { .. }));
-        assert!(guest.join().unwrap().is_err());
+        assert_eq!(guest.join().unwrap(), (true, 0));
     }
 }
 

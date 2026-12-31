@@ -10,7 +10,13 @@ use crate::{
 };
 use file::Disk;
 use sha2::{Digest, Sha256};
-use std::{fmt::Write as _, io, path::Path, sync::OnceLock};
+use std::{
+    fmt::Write as _,
+    fs::File,
+    io::{self, Read as _},
+    path::Path,
+    sync::OnceLock,
+};
 
 pub type Hash = [u8; 32];
 
@@ -25,7 +31,7 @@ pub trait World: Sized {
     const FORMAT: [u8; 8];
     /// Digest of the sources of the rules.
     const RULES: Hash;
-    /// The most events between two states that a host proves to a peer.
+    /// The most events between two states that a host proves to a peer that keeps up.
     const CHECK: u64;
     type Event: Copy + PartialEq;
     type Effect;
@@ -198,6 +204,9 @@ impl<W: World> Journal<W> {
             let mut out = Writer::new(&mut buffer);
             W::write(event, &mut out)?;
             let used = out.used();
+            if used == 0 {
+                return Err(invalid("Empty world event"));
+            }
             batch.push((buffer, used, event));
         }
         self.room(batch.iter().map(|(_, used, _)| used + 1).sum())?;
@@ -214,13 +223,17 @@ impl<W: World> Journal<W> {
         })
     }
 
-    /// Appends events in the form of [`Journal::part`] and shows each with the world after it.
+    /// Appends events in the form of [`Journal::part`]. Shows each with the world
+    /// after it, before any of them is stored.
     pub fn replay(
         &mut self,
         mut log: &[u8],
         mut see: impl FnMut(&W, W::Event, W::Effect),
     ) -> io::Result<()> {
         self.room(log.len())?;
+        if log.is_empty() {
+            return self.ready();
+        }
         self.change(|journal| {
             while !log.is_empty() {
                 let (bytes, rest) = event(log)?;
@@ -291,9 +304,6 @@ impl<W: World> Journal<W> {
         let offset = longer
             .since(self.position)
             .ok_or_else(|| invalid("Expected a longer history of this world"))?;
-        if offset == longer.events.len() {
-            return self.ready();
-        }
         self.replay(&longer.events[offset..], |_, _, _| {})
     }
 
@@ -343,11 +353,19 @@ impl<W: World> Journal<W> {
         Ok(self)
     }
 
+    /// Reads a file of [`Journal::export`].
+    pub fn import(path: &Path) -> io::Result<Self> {
+        let mut bytes = vec![];
+        let file = File::open(path)?;
+        file.take(file::LIMIT + 1).read_to_end(&mut bytes)?;
+        Self::unpack(&bytes)
+    }
+
     pub fn files(&self) -> Option<&Files> {
         self.disk.as_ref().map(Disk::files)
     }
 
-    /// Writes the world as one file outside its directory. [`Journal::unpack`] reads it.
+    /// Writes the world as one file outside its directory. [`Journal::import`] reads it.
     pub fn export(&self, path: &Path) -> io::Result<()> {
         self.ready()?;
         let files = self

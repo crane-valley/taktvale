@@ -4,7 +4,6 @@ mod guest;
 mod observe;
 mod party;
 mod project;
-mod race;
 mod roles;
 #[cfg(test)]
 mod session_tests;
@@ -13,13 +12,13 @@ mod tests;
 mod tour;
 
 pub use crate::event::{Event, decode_input, encode_input};
+pub use crate::race::Race;
 use crate::*;
 pub use construction::Construction;
 pub use freight::{Delivery, Depot, Shipment};
 pub use guest::{Guest, News, Update};
 pub use observe::{SCOPE, Snapshot};
 pub use party::Host;
-pub use race::Race;
 pub use roles::{Clock, Outcome, Role};
 use sha2::{Digest, Sha256};
 use std::io;

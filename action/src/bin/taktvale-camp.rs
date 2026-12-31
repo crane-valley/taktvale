@@ -3,7 +3,7 @@ mod session;
 use serde_json::{Value, json};
 use std::{
     env,
-    fs::{self, File},
+    fs::File,
     io::{self, Read},
     path::Path,
     process::ExitCode,
@@ -109,7 +109,7 @@ fn run(args: &[String]) -> Result<Value> {
             store.export(Path::new(file))?;
             Ok(store.view())
         }
-        [op,file,root] if op=="import"=>Ok(Store::unpack(&fs::read(file)?)?.create(Path::new(root))?.view()),
+        [op,file,root] if op=="import"=>Ok(Store::import(Path::new(file))?.create(Path::new(root))?.view()),
         _=>Err("Expected serve WORLD ADDRESS [--guided|--race] [--observe PORT] [--record NEW_PLAN], join ADDRESS ROLE, tour ADDRESS COUNT|end SOURCE, create NEW_DIR [SOURCE], inspect DIR, lookup DIR PLAYER GENERATION NUMBER, apply DIR TIP, notify DIR TIP LIMIT, run DIR STOP [--sample], upgrade PLAN NEW_DIR, upgrade --brief FILE NEW_DIR, extend WORLD FILE [--publish PREVIEW_ID NEW_DIR], export DIR NEW_FILE or import FILE NEW_DIR".into()),
     }
 }

@@ -19,6 +19,7 @@ use std::{
 const GREETINGS: usize = 8;
 const WATCHERS: usize = 4;
 const WAITING: usize = 16;
+const ROUND: usize = 16;
 const GREETING_TIME: Duration = Duration::from_secs(2);
 const STALLED: Duration = Duration::from_secs(5);
 const SILENT: Duration = Duration::from_secs(30);
@@ -125,10 +126,13 @@ impl Peer {
     fn accept(&mut self, traffic: &mut Traffic, expected: Option<Hash>) -> io::Result<bool> {
         let now = Instant::now();
         if !self.parse(traffic, expected)? {
-            if self.permit.as_ref().is_some_and(Permit::closed) {
+            let gone = matches!(self.stream.peek(&mut [0]), Ok(0));
+            if gone || self.permit.as_ref().is_some_and(Permit::closed) {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
-            self.heard = now;
+            if now - self.heard >= SILENT {
+                return Err(ErrorKind::TimedOut.into());
+            }
             return Ok(false);
         }
         let mut chunk = [0; 1024];
@@ -248,7 +252,7 @@ impl Peer {
     ) -> io::Result<bool> {
         let now = Instant::now();
         let mut active = false;
-        loop {
+        for _ in 0..ROUND {
             if self.output.is_empty() {
                 self.fill(present);
                 if self.output.is_empty() {
@@ -278,6 +282,7 @@ impl Peer {
                 self.proven = self.stamped.is_some();
             }
         }
+        Ok(active)
     }
 }
 
@@ -378,15 +383,17 @@ impl<W: Hosted> Session<W> {
     }
 
     fn admit(&mut self, waiting: Waiting, greeting: Greeting) -> bool {
-        let offset = match greeting.known {
-            Some(position) => self.journal.since(position),
-            None => Some(0),
+        let offset = match self.refusal(&waiting, &greeting) {
+            Some(refusal) => Err(refusal),
+            None => match greeting.known {
+                Some(position) => self.journal.since(position).ok_or(Refusal::History),
+                None => Ok(0),
+            },
         };
-        let refusal = self.refusal(&waiting, &greeting);
-        let offset = match (refusal, offset) {
-            (None, Some(offset)) => offset,
-            (refusal, _) => {
-                waiting.refuse(refusal.unwrap_or(Refusal::History));
+        let offset = match offset {
+            Ok(offset) => offset,
+            Err(refusal) => {
+                waiting.refuse(refusal);
                 return false;
             }
         };
@@ -528,11 +535,12 @@ impl<W: Hosted> Session<W> {
     }
 
     /// Waits a moment for news of the first guest in one of these seats.
-    pub fn wait(&self, seats: u8) -> io::Result<()> {
+    pub fn wait(&mut self, seats: u8) {
         let awaited = |peer: &&Peer| peer.seat > 0 && seats & (1 << (peer.seat - 1)) != 0;
-        match self.peers.iter().find(awaited) {
-            Some(peer) => await_news(&peer.stream),
-            None => Ok(()),
+        if let Some(peer) = self.peers.iter().find(awaited)
+            && await_news(&peer.stream).is_err()
+        {
+            self.drop_peer(peer.id);
         }
     }
 

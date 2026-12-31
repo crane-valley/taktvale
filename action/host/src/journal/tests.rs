@@ -210,7 +210,7 @@ fn a_copy_keeps_its_place_in_the_history() {
     assert!(world.export(&disk.world().join("copy")).is_err());
     world.export(&file).unwrap();
     assert!(world.export(&file).is_err());
-    let copy = Journal::<Sum>::unpack(&fs::read(&file).unwrap()).unwrap();
+    let copy = Journal::<Sum>::import(&file).unwrap();
     assert!(!copy.stored() && same(&copy, &world));
     let copy = copy.create(&disk.0.join("other")).unwrap();
     assert_eq!(copy.pack(), world.pack());

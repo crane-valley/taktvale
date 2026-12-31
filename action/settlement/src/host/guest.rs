@@ -3,14 +3,14 @@ use crate::{Camp, Input, Reply};
 use serde::Serialize;
 use std::{
     io::{self, ErrorKind},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use taktvale_host::{
     invalid,
     session::{self, Traffic},
 };
 
-const SILENCE: Duration = Duration::from_secs(12);
+const PATIENCE: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Default)]
 pub struct News {
@@ -30,7 +30,7 @@ pub struct Guest {
     session: session::Guest<Camp>,
     role: Role,
     clock: Clock,
-    waiting: Option<u32>,
+    waiting: Option<(u32, Instant)>,
 }
 
 impl Guest {
@@ -91,7 +91,7 @@ impl Guest {
             }
             Some(_) => return Err(invalid("Invalid settlement input")),
         };
-        self.waiting = Some(number);
+        self.waiting = Some((number, Instant::now()));
         Ok(number)
     }
 
@@ -101,13 +101,12 @@ impl Guest {
 
     pub fn poll(&mut self) -> io::Result<News> {
         let news = self.session.poll()?;
-        if let Some(&(number, _)) = news.answers.last()
-            && self.waiting == Some(number)
-        {
-            self.waiting = None;
-        }
-        if self.waiting.is_some() && self.session.silence() >= SILENCE {
-            return Err(ErrorKind::TimedOut.into());
+        if let Some((number, asked)) = self.waiting {
+            if news.answers.iter().any(|&(n, _)| n == number) {
+                self.waiting = None;
+            } else if asked.elapsed() >= PATIENCE {
+                return Err(ErrorKind::TimedOut.into());
+            }
         }
         Ok(News {
             inputs: news
