@@ -5,6 +5,7 @@ mod barrier;
 mod device;
 mod format;
 mod loader;
+mod marks;
 mod memory;
 mod native;
 mod pipeline;
@@ -14,7 +15,7 @@ mod screen;
 mod support;
 
 pub use barrier::{layout, states};
-pub use device::{Barriers, Config, Direct3d12, Identity, VideoMemory};
+pub use device::{Config, Direct3d12, Identity, Runtime, VideoMemory};
 pub use loader::{Batch, Loader};
 pub use native::{NativeBuffer, NativeTexture};
 pub use platform::{Adapter, Options, Validation};

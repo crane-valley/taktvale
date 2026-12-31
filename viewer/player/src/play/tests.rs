@@ -81,6 +81,10 @@ fn a_still_world_is_drawn_again_only_after_a_change() -> Result<()> {
     }
     let ticks = g.tick();
     assert!(ticks > 0);
+    hand.blind = true;
+    assert!(!changed(&mut hand, &mut g, &frame)?);
+    assert_eq!(g.tick(), ticks, "the device is lost");
+    hand.blind = false;
     frame.input.active = false;
     assert!(changed(&mut hand, &mut g, &frame)?);
     assert!(!changed(&mut hand, &mut g, &frame)?);

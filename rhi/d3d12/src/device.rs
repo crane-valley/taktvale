@@ -4,6 +4,7 @@ use super::{
     fault,
     format::{Formats, formats},
     loader::{Batch, Loader, nameless, planes},
+    marks::Marks,
     memory::{Arena, Core, Descriptors, lock},
     pipeline::{self, Root},
     record::{List, Recording},
@@ -36,17 +37,25 @@ const TARGETS: u32 = 1 << 10;
 const STAMPS: u32 = 512;
 const LISTS: usize = 6;
 
+/// What a device may use of the runtime and the GPU. The older ones are there to
+/// be tested where a newer one runs.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum Barriers {
+pub enum Runtime {
+    /// Everything that the device reports.
     #[default]
     Newest,
+    /// Resource states in place of enhanced barriers.
     States,
+    /// No render passes, but enhanced barriers.
+    Passless,
+    /// As `States`, without render passes and with heaps of tier 1.
+    Oldest,
 }
 
 #[derive(Clone, Default, Debug)]
 pub struct Config {
     pub options: Options,
-    pub barriers: Barriers,
+    pub runtime: Runtime,
     pub within: Option<Support>,
 }
 
@@ -158,6 +167,7 @@ struct Arrival {
 
 pub struct Direct3d12 {
     pub(super) core: Arc<Core>,
+    offered: Tiers,
     pub(super) tiers: Tiers,
     id: DeviceId,
     pub(super) queue: Shared<ID3D12CommandQueue>,
@@ -194,7 +204,8 @@ impl Direct3d12 {
         let platform =
             Platform::open(config.options).map_err(|e| Error::unsupported(format!("{e:#}")))?;
         let device = platform.device.clone();
-        let tiers = tiers(&device)?;
+        let offered = tiers(&device)?;
+        let tiers = offered.within(config.runtime);
         let memory = {
             // SAFETY: Returns a description by value.
             let desc = unsafe { platform.adapter.GetDesc3() }.map_err(|e| fault("adapter", e))?;
@@ -205,10 +216,8 @@ impl Direct3d12 {
             support = support.both(limit);
             support.check()?
         }
-        let modern = match config.barriers {
-            Barriers::Newest if tiers.enhanced_barriers => {
-                device.cast::<ID3D12Device10>().ok().map(Shared)
-            }
+        let modern = match device.cast::<ID3D12Device10>() {
+            Ok(d) if tiers.enhanced_barriers => Some(Shared(d)),
             _ => None,
         };
         let queue = |kind| -> Result<ID3D12CommandQueue> {
@@ -227,6 +236,7 @@ impl Direct3d12 {
             queue(D3D12_COMMAND_LIST_TYPE_DIRECT)?,
             queue(D3D12_COMMAND_LIST_TYPE_COPY)?,
         );
+        let marks = Marks::open(&device);
         let core = Arc::new(Core {
             platform: Shared(platform),
             device: Shared(device.clone()),
@@ -236,7 +246,8 @@ impl Direct3d12 {
             copied: Shared(fence()?),
             last_copy: Mutex::new(0),
             dropped: Mutex::default(),
-            made: 4.into(),
+            made: if marks.is_some() { 6 } else { 4 }.into(),
+            marks,
         });
         let signature = |kind, bytes: u64| -> Result<Shared<ID3D12CommandSignature>> {
             let argument = D3D12_INDIRECT_ARGUMENT_DESC {
@@ -253,7 +264,7 @@ impl Direct3d12 {
             core.count();
             // SAFETY: The description outlives the call, which writes `out`.
             unsafe { device.CreateCommandSignature(&desc, None::<&ID3D12RootSignature>, &mut out) }
-                .map_err(|e| fault("indirect draws", e))?;
+                .map_err(|e| core.fault("indirect draws", e))?;
             Ok(Shared(
                 out.ok_or_else(|| Error::invalid("no command signature"))?,
             ))
@@ -277,7 +288,7 @@ impl Direct3d12 {
             core.count();
             // SAFETY: The description outlives the call, which writes `stamps`.
             unsafe { device.CreateQueryHeap(&desc, &mut stamps) }
-                .map_err(|e| fault("timers", e))?;
+                .map_err(|e| core.fault("timers", e))?;
             let size = STAMPS as u64 * 8;
             let ticks = core.buffer(
                 "ticks",
@@ -301,9 +312,10 @@ impl Direct3d12 {
         }
         // SAFETY: Returns a number.
         let frequency =
-            unsafe { direct.GetTimestampFrequency() }.map_err(|e| fault("timers", e))?;
+            unsafe { direct.GetTimestampFrequency() }.map_err(|e| core.fault("timers", e))?;
         let id = DeviceId::next();
         Ok(Self {
+            offered,
             tiers,
             id,
             queue: Shared(direct),
@@ -340,7 +352,12 @@ impl Direct3d12 {
     pub fn made(&self) -> u64 {
         self.core.made.load(Ordering::Relaxed)
     }
+    /// How often the debug layer warned. An error of it is `Error::Invalid`, a
+    /// device that is gone is `Error::Lost`.
     pub fn messages(&self) -> Result<u64> {
+        if let Some(why) = self.core.removed() {
+            return Err(Error::Lost(why));
+        }
         let own = self.core.platform.0.check_messages();
         Ok(own.map_err(|e| Error::Invalid(format!("{e:#}")))? + self.dxgi_messages()?)
     }
@@ -348,12 +365,17 @@ impl Direct3d12 {
         self.core.platform.0.identity()
     }
     pub fn describe(&self) -> String {
+        let (has, uses) = (self.offered, self.tiers);
         format!(
-            "enhanced barriers {} used {}, render pass tier {}, mixed heaps {}",
-            self.tiers.enhanced_barriers,
+            "enhanced barriers {} used {}, render passes {} used {} tier {}, mixed heaps {} used {}, pass marks {}",
+            has.enhanced_barriers,
             self.core.modern.is_some(),
-            self.tiers.render_passes,
-            self.tiers.mixed_heaps
+            has.render_passes,
+            uses.render_passes,
+            has.pass_tier,
+            has.mixed_heaps,
+            uses.mixed_heaps,
+            self.core.marks.is_some()
         )
     }
     pub fn video_memory(&self) -> Result<VideoMemory> {
@@ -367,7 +389,7 @@ impl Direct3d12 {
                 .adapter
                 .QueryVideoMemoryInfo(0, group, &mut info)
         }
-        .map_err(|e| fault("video memory", e))?;
+        .map_err(|e| self.core.fault("video memory", e))?;
         Ok(VideoMemory {
             used: info.CurrentUsage,
             budget: info.Budget,
@@ -409,13 +431,11 @@ impl Direct3d12 {
         if self.completed() < value {
             // SAFETY: Without an event the call returns when the value is reached.
             unsafe { self.fence.0.SetEventOnCompletion(value, HANDLE::default()) }
-                .map_err(|e| fault("wait", e))?
+                .map_err(|e| self.core.fault("wait", e))?
         }
         if self.completed() == u64::MAX {
-            let why = self.core.platform.0.healthy().err();
-            return Err(Error::Lost(
-                why.map_or("unknown".into(), |e| format!("{e:#}")),
-            ));
+            let why = self.core.removed();
+            return Err(Error::Lost(why.unwrap_or("unknown".into())));
         }
         Ok(())
     }
@@ -442,7 +462,7 @@ impl Direct3d12 {
                 s.ticks
                     .0
                     .Map(0, Some(&range), Some(&mut at))
-                    .map_err(|e| fault("timers", e))?;
+                    .map_err(|e| self.core.fault("timers", e))?;
                 std::ptr::copy_nonoverlapping(at.cast::<u64>(), ticks.as_mut_ptr(), count);
                 s.ticks.0.Unmap(0, Some(&D3D12_RANGE::default()))
             }
@@ -869,7 +889,7 @@ impl Device for Direct3d12 {
         }
         // SAFETY: The GPU waits, not this thread.
         unsafe { self.queue.0.Wait(&self.core.copied.0, loaded.value) }
-            .map_err(|e| fault("adopt", e))?;
+            .map_err(|e| self.core.fault("adopt", e))?;
         self.adopted = self.adopted.max(loaded.value);
         let mut out = Adopted::default();
         for b in loaded.buffers.drain(..) {
@@ -966,7 +986,7 @@ impl Device for Direct3d12 {
             r.resource
                 .0
                 .Map(0, None, Some(&mut at))
-                .map_err(|e| fault("read", e))?;
+                .map_err(|e| self.core.fault("read", e))?;
             for y in 0..r.rows as usize {
                 let row = at.cast::<u8>().add(y * r.pitch as usize);
                 out.extend_from_slice(std::slice::from_raw_parts(row, r.row as usize))

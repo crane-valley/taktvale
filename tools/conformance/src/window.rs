@@ -11,7 +11,8 @@ const DESC: SurfaceDesc = SurfaceDesc {
     formats: &FORMATS,
     pace: Pace::Display,
 };
-// Presenting tells nobody when the picture stands on the display.
+// Presenting tells nobody when the picture stands on the display, and a PC
+// without a GPU still shows the queued ones for seconds.
 const ARRIVAL: Duration = Duration::from_secs(2);
 const RED: [f32; 4] = [1., 0., 0.2, 1.];
 const GREEN: [f32; 4] = [0., 0.8, 0.4, 1.];
@@ -118,10 +119,12 @@ impl<D: Device> Bed<'_, D> {
     }
     fn check_each(&mut self, size: [u32; 2], color: impl Fn(u32, u32) -> [f32; 4]) {
         self.d.wait_idle().unwrap();
-        let began = Instant::now();
+        let (mut since, mut last) = (Instant::now(), None);
         while let Some(wrong) = self.wrong(size, &color) {
-            let waited = began.elapsed();
-            assert!(waited < ARRIVAL, "{wrong} after {waited:?}");
+            if last.as_ref() != Some(&wrong) {
+                (since, last) = (Instant::now(), Some(wrong.clone()))
+            }
+            assert!(since.elapsed() < ARRIVAL, "{wrong} for {ARRIVAL:?}");
             sleep(Duration::from_millis(5))
         }
     }

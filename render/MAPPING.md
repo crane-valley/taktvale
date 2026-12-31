@@ -68,6 +68,14 @@ Error::Lost
 - D3D12: DXGI_ERROR_DEVICE_REMOVED and GetDeviceRemovedReason. By default a
   process has one ID3D12Device for each adapter, so everything that was made
   from the lost one has to be dropped before the next one is opened.
+- D3D12, the last pass that was finished and the first that was not, both in the
+  text: every pass writes a number of its own before and after itself, by
+  WriteBufferImmediate as MARKER_IN and MARKER_OUT. The buffer lies in memory of
+  the process, opened by OpenExistingHeapFromAddress, because that stays after a
+  removal. A number says which pass it is and not when it runs, since recorders
+  work on several threads. submit keeps the names in the order of the lists. The
+  two passes are the neighbourhood of a fault and no proof, because passes
+  overlap on the GPU. A device without existing heaps leaves them out.
 - Vulkan: VK_ERROR_DEVICE_LOST.
 - The window stays, the surface goes with the device.
 - Metal: MTLCommandBufferErrorDeviceRemoved. An iOS device does not go away, a
@@ -137,7 +145,8 @@ TargetDesc
 
 resolves
 - D3D12: ENDING_ACCESS_TYPE_RESOLVE, source in RENDER_TARGET and destination in
-  RESOLVE_DEST.
+  RESOLVE_DEST. Without render passes ResolveSubresource, for which the source
+  goes to RESOLVE_SOURCE and back.
 - Vulkan: pResolveAttachments of the subpass.
 - Metal: resolveTexture with storeAction multisampleResolve, or
   storeAndMultisampleResolve, which needs Apple family 3.
@@ -372,6 +381,17 @@ Barrier::Begin
 raster, ColorOps, DepthOps
 - D3D12: ID3D12GraphicsCommandList4::BeginRenderPass with PRESERVE, CLEAR,
   DISCARD for loading and PRESERVE, DISCARD, RESOLVE for storing.
+- D3D12 without render passes: RenderPassesValid of D3D12_OPTIONS18 says whether
+  a runtime may use them. One from before version 1.11 of their specification
+  does not know the question, and there they are undefined behaviour. The flags
+  for depth that is only read are as old as the question.
+- Such a runtime gets OMSetRenderTargets, ClearRenderTargetView and
+  ClearDepthStencilView. DiscardResource stands for every DISCARD, but not for
+  depth that is only read, which is not in DEPTH_WRITE. Every attachment leaves
+  the pass in the state or layout in which it came.
+- The debug layer warns of a cleared view whose value is not the one that the
+  resource was made with. That is only slower, and a render pass never gets the
+  warning, so the backend leaves it out.
 - Vulkan: vkCmdBeginRenderPass. LOAD, CLEAR, DONT_CARE and STORE, DONT_CARE.
 - Metal: MTLLoadAction and MTLStoreAction.
 - read_only depth. D3D12: a DSV with READ_ONLY_DEPTH. Vulkan:
@@ -444,6 +464,12 @@ timer, Device::timings
   timer. Their time belongs to the section of the first, and the other sections
   show none. To end the pass for a timer would cost the load and store that
   joining saves, and would measure a frame that nobody plays.
+
+name of a pass
+- D3D12: BeginEvent with metadata 1, which is plain ANSI text, and EndEvent
+  around the pass and its timer. PIX and RenderDoc show it.
+- Vulkan: nothing yet. It would be a label of VK_EXT_debug_utils.
+- Metal: the label of the encoder.
 
 ## Below the contract
 
@@ -838,7 +864,11 @@ tools/conformance under the debug layer:
 
 One test for every backend: tools/conformance plays the same cases on a Device
 and compares bytes and pixels. rhi/d3d12/tests and rhi/vulkan/tests run it. A
-Metal backend has to pass it too.
+Metal backend has to pass it too. The test of Direct3D 12 plays them for each
+Runtime of its Config: Newest, States without enhanced barriers, Passless
+without render passes, and Oldest without both and without mixed heaps. A
+runtime from between the two questions, such as that of Windows 11 22H2, is
+probably like Passless.
 
 Vulkan on the same GPU and driver, Vulkan 1.4.357, by that test and by the
 same scene, with core and synchronization validation, the scene also with
@@ -955,10 +985,13 @@ backends or two PCs are compared with that setting written down.
 
 - D3D12: the drivers of other vendors, tile memory and render pass tiers above 0.
   This device reports tier 0.
-- D3D12: a Windows without enhanced barriers. The older form ran on a device
-  that has both.
-- D3D12: the read-only flags of a render pass on a runtime from before 2022. The
-  specification has them since its version 1.11.
+- D3D12: a GPU driver without enhanced barriers or without valid render passes,
+  and one with heaps of tier 1. CI plays the cases on the software adapter of
+  Windows Server 2022, which has neither of the first two. For the heaps the
+  test only leaves tier 2 out on a device that has it.
+- D3D12: the passes in the text of Error::Lost after a hang or a new driver, and
+  what their markers cost on a weak GPU. The test on WARP removes the device
+  itself.
 - Metal: that a depth attachment without writes can be sampled in its pass.
 - Metal: that instance_id is without its base after MSC.
 - Metal: imageblock sizes of families other than 2 and 3.

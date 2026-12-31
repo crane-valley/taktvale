@@ -73,6 +73,27 @@ fn configure(mode: Validation) -> Result<()> {
     Ok(())
 }
 
+// The debug layer warns of a clear to another value than the resource was made
+// for, which is only slower. For the clear of a render pass it says nothing.
+fn allow_every_clear(device: &ID3D12Device) -> Result<()> {
+    let mut ids = [
+        D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE,
+        D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE,
+    ];
+    let filter = D3D12_INFO_QUEUE_FILTER {
+        DenyList: D3D12_INFO_QUEUE_FILTER_DESC {
+            NumIDs: ids.len() as u32,
+            pIDList: ids.as_mut_ptr(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let queue: ID3D12InfoQueue = device.cast()?;
+    // SAFETY: The queue copies the filter, and the list in it outlives the call.
+    unsafe { queue.AddStorageFilterEntries(&filter)? };
+    Ok(())
+}
+
 impl Platform {
     pub fn open(options: Options) -> Result<Self> {
         validation(options.validation)?;
@@ -89,6 +110,9 @@ impl Platform {
                 }
                 Adapter::Hardware => hardware(&factory)?,
             };
+            if options.validation != Validation::Off {
+                allow_every_clear(&device)?
+            }
             Ok(Self {
                 factory,
                 adapter,
@@ -122,6 +146,9 @@ impl Platform {
         // the returned diagnostic objects. We never follow driver-owned lists.
         unsafe {
             if let Err(reason) = self.device.GetDeviceRemovedReason() {
+                if self.validation == Validation::Off {
+                    bail!("D3D12 device removed ({reason})");
+                }
                 let dred = self.device.cast::<ID3D12DeviceRemovedExtendedData>().ok();
                 let breadcrumbs = dred
                     .as_ref()
@@ -140,7 +167,6 @@ impl Platform {
     }
 
     pub fn check_messages(&self) -> Result<u64> {
-        self.healthy()?;
         if self.validation == Validation::Off {
             return Ok(0);
         }
