@@ -181,6 +181,7 @@ fn can_split(left: char, right: char) -> bool {
 fn boundaries(hard: &str, language: &str) -> Vec<Boundary> {
     let mut breaks = linebreaks(hard).map(|(end, _)| end).peekable();
     let mut ends = Vec::new();
+    let mut last = None;
     for (offset, grapheme) in hard.grapheme_indices(true) {
         let end = offset + grapheme.len();
         while breaks.peek().is_some_and(|n| *n < end) {
@@ -196,7 +197,7 @@ fn boundaries(hard: &str, language: &str) -> Vec<Boundary> {
             });
             break;
         };
-        let before = hard[..offset].chars().next_back();
+        let before = last.replace(left);
         let opens =
             matches!(right, '“' | '‘') && east_asian(left) && after.next().is_some_and(east_asian);
         let closes =
@@ -238,7 +239,11 @@ fn wrap<'a>(
     measure: &mut impl FnMut(&str) -> Option<u32>,
 ) -> Result<Vec<Line<'a>>, Error> {
     let ends = boundaries(hard, language);
-    let fill = if language == "ja" { width / 3 } else { 0 };
+    let fill = if language == "ja" {
+        width.div_ceil(3)
+    } else {
+        0
+    };
     let mut advance = |s: &str| match s {
         "" => Ok(0),
         _ => measure(s).ok_or(Error::MissingMetrics),
@@ -454,6 +459,7 @@ mod tests {
         for source in [
             "他说：“快走吧。”然后走了。",
             "看‘这里’吧。",
+            "看‘葛\u{e0100}’吧。",
             "步行3～5步就到。",
             "让·雅克·卢梭来了。",
         ] {

@@ -90,15 +90,17 @@ impl Loader {
         Ok(())
     }
     fn spare(&mut self) -> Option<Sheet> {
-        let done = self.core.copies_done();
-        let full = self.sheets.len() >= CHUNKS;
-        if self.sheets.front().is_some_and(|s| s.value <= done || full) {
-            return self.sheets.pop_front();
-        }
         let mut kept = lock(&self.core.sheets);
-        let idle = kept.iter().position(|s| s.value <= done);
-        let i = idle.or((kept.len() >= CHUNKS).then_some(0))?;
-        Some(kept.remove(i))
+        let closed = kept.iter().chain(self.sheets.front());
+        let first = closed.map(|s| s.value).min()?;
+        let full = self.sheets.len() + kept.len() >= CHUNKS;
+        if first > self.core.copies_done() && !full {
+            return None;
+        }
+        match kept.iter().position(|s| s.value == first) {
+            Some(i) => Some(kept.swap_remove(i)),
+            None => self.sheets.pop_front(),
+        }
     }
     fn room(&mut self, size: u64, align: u64) -> Result<u64> {
         if let Some(s) = self.sheets.back_mut().filter(|s| s.open)
@@ -281,7 +283,8 @@ impl taktvale_gpu::Loader for Loader {
 }
 impl Drop for Loader {
     fn drop(&mut self) {
-        lock(&self.core.sheets).extend(self.sheets.drain(..).filter(|s| !s.open))
+        lock(&self.core.sheets).extend(self.sheets.drain(..).filter(|s| !s.open));
+        self.core.trim()
     }
 }
 
