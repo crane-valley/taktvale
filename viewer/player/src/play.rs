@@ -133,6 +133,7 @@ fn play(client: &mut Client, screen: &mut Shown, g: &mut impl Game) -> Result<()
         client.pads = g.desk().menu.pads();
         let frame = client.frame(wait, fps.map(|cap| cap * turns(cap)));
         since = since.saturating_add(1);
+        hand.sees(screen.get().is_some());
         let activity = hand.turn(g, &frame)?;
         if hand.leave || frame.input.stop {
             return Ok(());
@@ -199,10 +200,18 @@ fn zoom(camera: &mut Camera, by: f32) {
 struct Hand {
     last: Input,
     stale: bool,
+    shown: bool,
+    blind: bool,
     leave: bool,
 }
 
 impl Hand {
+    fn sees(&mut self, shown: bool) {
+        // The first step with a device still holds the time it took to open it.
+        let before = std::mem::replace(&mut self.shown, shown);
+        self.blind = !(shown && before)
+    }
+
     fn turn(&mut self, g: &mut impl Game, frame: &Frame) -> Result<Activity> {
         let input = &frame.input;
         let last = std::mem::replace(&mut self.last, *input);
@@ -222,7 +231,7 @@ impl Hand {
         let activity = desk
             .menu
             .activity(input.active, !input.hidden, desk.look.fps);
-        let runs = activity.simulate && (!desk.paused || g.busy());
+        let runs = !self.blind && activity.simulate && (!desk.paused || g.busy());
         let before = g.marker();
         if runs || g.connected() || g.busy() {
             g.update(if runs { frame.step } else { Duration::ZERO })?

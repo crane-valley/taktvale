@@ -26,7 +26,7 @@ impl Tiers {
     }
 }
 
-fn ask<T>(device: &ID3D12Device, feature: D3D12_FEATURE, mut data: T) -> Result<T> {
+pub fn ask<T>(device: &ID3D12Device, feature: D3D12_FEATURE, mut data: T) -> Result<T> {
     // SAFETY: The structure is the one of this feature and is written in place.
     unsafe {
         let at = (&raw mut data).cast::<c_void>();

@@ -146,6 +146,9 @@ impl Platform {
         // the returned diagnostic objects. We never follow driver-owned lists.
         unsafe {
             if let Err(reason) = self.device.GetDeviceRemovedReason() {
+                if self.validation == Validation::Off {
+                    bail!("D3D12 device removed ({reason})");
+                }
                 let dred = self.device.cast::<ID3D12DeviceRemovedExtendedData>().ok();
                 let breadcrumbs = dred
                     .as_ref()
@@ -164,7 +167,6 @@ impl Platform {
     }
 
     pub fn check_messages(&self) -> Result<u64> {
-        self.healthy()?;
         if self.validation == Validation::Off {
             return Ok(0);
         }

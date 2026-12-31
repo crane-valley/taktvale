@@ -81,6 +81,14 @@ fn a_still_world_is_drawn_again_only_after_a_change() -> Result<()> {
     }
     let ticks = g.tick();
     assert!(ticks > 0);
+    for shown in [false, true] {
+        hand.sees(shown);
+        assert!(!changed(&mut hand, &mut g, &frame)?);
+        assert_eq!(g.tick(), ticks, "the device was away")
+    }
+    hand.sees(true);
+    assert!(changed(&mut hand, &mut g, &frame)?);
+    let ticks = g.tick();
     frame.input.active = false;
     assert!(changed(&mut hand, &mut g, &frame)?);
     assert!(!changed(&mut hand, &mut g, &frame)?);

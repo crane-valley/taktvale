@@ -81,6 +81,86 @@ make several names share an address. A missing match is an error.
 
 ## Check a panic trace
 
+Feature `crash` of [`taktvale-windows`](../rhi/windows/src/crash.rs) writes
+a text report on the PC of the player, on Windows x64. It shows no dialog
+and sends nothing. The game decides where the files are and whether a player
+is asked to send one. [ADR 0013](adr/0013-report-failures-as-text.md) has the
+reasons.
+
+```toml
+[target.'cfg(windows)'.dependencies]
+taktvale-windows = { path = "../engine/rhi/windows", features = ["crash"] }
+```
+
+Take it from the same checkout or revision as [the other engine crates](external-consumer.md#start-a-game-in-your-own-crate).
+Call it once, early in `main`:
+
+```rust
+let about = concat!("My Game ", env!("CARGO_PKG_VERSION"));
+if let Err(e) = taktvale_windows::crash::keep(&folder.join("crashes"), about) {
+    eprintln!("no crash reports: {e}")
+}
+```
+
+Set your own panic hook and exception filter before this call. Both still
+run, after the report. One that is set later replaces the reports unless it
+calls the one before it. An overlay or a driver can also replace the filter.
+
+Every panic writes a file, also one that the game catches. A panic of the
+game thread that ends `window::run` or `run` of the client is one file. An
+exception that nothing handles writes a file too before the process ends.
+The names have the time in UTC, such as `crash-20270101-123456-789.txt`, so
+they sort by time. The call and each panic delete all but the newest eight.
+Files with other names stay.
+
+```text
+My Game 1.2.0
+Windows 10.0.26100
+2027-01-01 12:34:56 UTC
+exception c0000005 at my-game.exe 1a2b3c
+read 0
+stack
+my-game.exe 1a2b3c
+my-game.exe 19f07
+KERNEL32.DLL 2e8d6
+ntdll.dll 8c4fb
+```
+
+A panic has `panic in thread game at src\main.rs:12:5` and its text in place
+of the lines on the exception. The first frames of its stack belong to the
+report and to the Rust runtime. A build that [omits caller locations](release-protection.md#reduce-tracked-caller-information)
+shows `<redacted>:0:0` there, and the stack still works.
+
+Each frame is the file name of a module and an address relative to where
+Windows loaded it, in hexadecimal digits. To find the function:
+
+1. Match the first line of the report to a release, and take its image and
+   its archive.
+2. Take a frame with the name of the player. The tool has no map for a DLL.
+3. Pass the address as it is to `locate-symbol`. Do not subtract a base.
+
+```text
+taktvale-assets locate-symbol PLAYER ARCHIVE RECORD_DIGEST 19f07
+```
+
+The first frame of an exception is the instruction that failed. Every other
+frame is the last byte of a call that has not returned, so it lies in the
+calling function even when that call is the last thing in it.
+
+A report has no folders. A module is only a file name, and so is the source
+file of a panic when the compiler stored its full path. The first line and
+the text of a panic come from the game and stay as they are. Keep paths,
+names and keys out of them.
+
+Some ends leave no report or a short one:
+
+- A stack overflow is reported on the thread that made the call and on
+  threads that Rust started. Another thread needs its own
+  [stack guarantee](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadstackguarantee).
+- `abort` and the checks that end a process at once, such as the one for a
+  damaged heap, skip the filter. A panic that aborts was reported before.
+- A debugger gets the exception instead of the filter.
+- A damaged stack ends the list of frames early. It has at most 64.
 
 ## Scope
 

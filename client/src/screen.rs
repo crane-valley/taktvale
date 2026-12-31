@@ -51,6 +51,8 @@ pub struct Open<D, R> {
 
 const TRIES: u32 = 5;
 const PAUSE: Duration = Duration::from_millis(300);
+const LONGEST: Duration = Duration::from_secs(1);
+const AWAY: Duration = Duration::from_secs(60);
 const STABLE: u32 = 60;
 const SHOWN: Duration = Duration::from_secs(1);
 const SKIPPED: Duration = Duration::from_millis(10);
@@ -66,6 +68,7 @@ pub struct Screen<'w, D, R> {
     fitted: [u32; 2],
     drawn: u32,
     tries: u32,
+    away: Duration,
     again: Instant,
     cause: Option<String>,
     answer: Option<Acquired>,
@@ -83,13 +86,16 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
             fitted: [0; 2],
             drawn: 0,
             tries: 0,
+            away: Duration::ZERO,
             again: Instant::now(),
             cause: None,
             answer: Some(Acquired::Ready),
         })
     }
 
-    /// `None` while the device is lost.
+    /// `None` while the device is lost. The player sees nothing new then, so a
+    /// game that can stop its clock should do so, and leave out the first step
+    /// after that, which holds the time it took to open the device.
     pub fn get(&mut self) -> Option<&mut Open<D, R>> {
         self.open.as_mut()
     }
@@ -102,8 +108,9 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
     /// Fits the surface to the window and calls `draw`, unless the window is
     /// hidden. A lost device or one without memory counts as `Skip`. The next
     /// calls open it again instead of drawing, with growing pauses, also after an
-    /// error of `make`. The error comes back when that fails too often. Every
-    /// other error of `draw` comes back at once.
+    /// error of `make`. The error comes back when that fails too often, or after a
+    /// minute while no device can be opened, as during the update of a driver.
+    /// Every other error of `draw` comes back at once.
     pub fn draw(
         &mut self,
         input: &Input,
@@ -143,14 +150,26 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
 
     fn reopen(&mut self) -> Result<Acquired, Failure> {
         self.answer = Some(Acquired::Skip);
-        if Instant::now() < self.again {
+        let start = Instant::now();
+        if start < self.again {
             return Ok(Acquired::Skip);
         }
         match (self.make)() {
             Ok(open) => {
                 self.open = Some(open);
                 (self.fitted, self.drawn) = ([0; 2], 0);
+                self.away = Duration::ZERO;
                 self.answer = Some(Acquired::Ready);
+                Ok(Acquired::Skip)
+            }
+            Err(why) if absent(&*why) => {
+                self.away += start.elapsed();
+                if self.away >= AWAY {
+                    return Err(self.over(why.to_string()));
+                }
+                let pause = (self.away + PAUSE).min(LONGEST);
+                self.again = Instant::now() + pause;
+                self.away += pause;
                 Ok(Acquired::Skip)
             }
             Err(why) => self.lose(why),
@@ -161,10 +180,7 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
         (self.open, self.answer) = (None, Some(Acquired::Skip));
         let why = why.to_string();
         if self.tries == TRIES {
-            return Err(match &self.cause {
-                Some(first) if *first != why => format!("{first}; {why}").into(),
-                _ => why.into(),
-            });
+            return Err(self.over(why));
         }
         if self.tries == 0 {
             self.cause = Some(why)
@@ -172,6 +188,12 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
         self.again = Instant::now() + PAUSE * self.tries;
         self.tries += 1;
         Ok(Acquired::Skip)
+    }
+    fn over(&self, why: String) -> Failure {
+        match &self.cause {
+            Some(first) if *first != why => format!("{first}; {why}").into(),
+            _ => why.into(),
+        }
     }
 
     /// What the next frame waits for. That includes the first one on a device.
@@ -197,12 +219,19 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
     }
 }
 
-fn ended(why: &(dyn Error + 'static)) -> bool {
-    let device = |e: &gpu::Error| matches!(e, gpu::Error::Lost(_) | gpu::Error::OutOfMemory(_));
-    successors(Some(why), |&e| e.source()).any(|e| match e.downcast_ref() {
-        Some(Fault::Device(e)) => device(e),
-        _ => e.downcast_ref().is_some_and(device),
+fn of_device<'a>(why: &'a (dyn Error + 'static)) -> Option<&'a gpu::Error> {
+    successors(Some(why), |&e| e.source()).find_map(|e| match e.downcast_ref() {
+        Some(Fault::Device(e)) => Some(e),
+        _ => e.downcast_ref(),
     })
+}
+fn ended(why: &(dyn Error + 'static)) -> bool {
+    let known = of_device(why);
+    known.is_some_and(|e| matches!(e, gpu::Error::Lost(_) | gpu::Error::OutOfMemory(_)))
+}
+fn absent(why: &(dyn Error + 'static)) -> bool {
+    let known = of_device(why);
+    known.is_some_and(|e| matches!(e, gpu::Error::Lost(_) | gpu::Error::Unsupported(_)))
 }
 
 #[cfg(test)]
@@ -281,22 +310,74 @@ mod tests {
     }
 
     #[test]
-    fn a_device_that_stays_away_ends_the_game_with_both_reasons() {
-        let first = Cell::new(true);
-        let make = || match first.replace(false) {
+    fn content_that_fails_too_often_ends_the_game_with_both_reasons() {
+        let asset = || Failure::from("no such asset");
+        let memory = || Failure::from(gpu::Error::OutOfMemory("content".into()));
+        for why in [asset, memory] {
+            let first = Cell::new(true);
+            let make = || match first.replace(false) {
+                true => made(0),
+                false => Err(why()),
+            };
+            let mut screen = Screen::open(make).unwrap();
+            let input = window([8; 2]);
+            let mut answer = screen.draw(&input, |_| Err(gpu::Error::Lost("driver".into()).into()));
+            for _ in 0..TRIES {
+                assert_eq!(answer.unwrap(), Acquired::Skip);
+                assert!(screen.wait().rest <= SKIPPED);
+                screen.again = Instant::now();
+                answer = screen.draw(&input, |_| panic!("drawn"))
+            }
+            let said = answer.unwrap_err().to_string();
+            assert_eq!(
+                said,
+                format!("{}; {}", gpu::Error::Lost("driver".into()), why())
+            )
+        }
+    }
+
+    #[test]
+    fn a_device_may_stay_away_for_a_minute_after_every_loss() {
+        let there = Cell::new(true);
+        let make = || match there.get() {
             true => made(0),
-            false => Err("no adapter".into()),
+            false => Err(gpu::Error::unsupported("no adapter").into()),
         };
         let mut screen = Screen::open(make).unwrap();
         let input = window([8; 2]);
-        let mut answer = screen.draw(&input, |_| Err(gpu::Error::Lost("driver".into()).into()));
-        for _ in 0..TRIES {
-            assert_eq!(answer.unwrap(), Acquired::Skip);
-            assert!(screen.wait().rest <= SKIPPED);
+        let lose = |screen: &mut Screen<_, _>| {
+            let lost = |_: &mut _| Err(gpu::Error::Lost("driver".into()).into());
+            assert_eq!(screen.draw(&input, lost).unwrap(), Acquired::Skip)
+        };
+        let again = |screen: &mut Screen<_, _>| {
             screen.again = Instant::now();
-            answer = screen.draw(&input, |_| panic!("drawn"))
+            let answer = screen.draw(&input, |_| panic!("drawn"));
+            let pause = screen.again.saturating_duration_since(Instant::now());
+            assert!(pause <= LONGEST);
+            answer.map(|_| pause)
+        };
+        for _ in 0..2 {
+            lose(&mut screen);
+            there.set(false);
+            for _ in 0..50 {
+                again(&mut screen).unwrap();
+                assert!(screen.get().is_none())
+            }
+            there.set(true);
+            again(&mut screen).unwrap();
+            assert!(screen.get().is_some())
         }
-        let said = answer.unwrap_err().to_string();
+        lose(&mut screen);
+        there.set(false);
+        let mut rested = Duration::ZERO;
+        let said = loop {
+            match again(&mut screen) {
+                Ok(pause) => rested += pause,
+                Err(why) => break why.to_string(),
+            }
+            assert!(rested <= AWAY + LONGEST)
+        };
+        assert!(rested > AWAY - LONGEST, "{rested:?}");
         assert!(
             said.contains("driver") && said.contains("no adapter"),
             "{said}"
