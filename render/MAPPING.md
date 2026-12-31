@@ -160,7 +160,9 @@ create_transients, with span and on_tile
   bufferImageGranularity, 131072 in the profile, never matters.
 - Metal: MTLHeap of placement type. on_tile: storageMode memoryless.
 - D3D12 and Vulkan free first what finished submissions left. If the memory is
-  still short, they wait for the GPU and try once more.
+  still short, they wait for the GPU and try once more. Vulkan keeps what was
+  destroyed between an adopt and the next submission until that one is done, so
+  the second try does not gain that memory.
 - Only the backend knows sizes and alignments, so it places. Only the graph
   knows the order of uses, so it is told who shares. gpu::place does the
   arithmetic for all backends.

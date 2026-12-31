@@ -980,6 +980,8 @@ impl Device for Direct3d12 {
     }
     fn wait_idle(&mut self) -> Result<()> {
         self.wait_for(self.last)?;
+        let copied = self.core.wait_for_copies(self.adopted);
+        copied.map_err(|e| self.core.fault("wait", e))?;
         self.collect();
         Ok(())
     }
