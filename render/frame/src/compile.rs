@@ -719,6 +719,7 @@ impl Plan {
     /// else stays, history too. After an error it can be called again.
     pub fn renew_surface<D: Device>(&mut self, device: &mut D) -> Result<()> {
         let surface = |c: &ColorView| matches!(c, ColorView::Surface(_));
+        let mut done = Ok(());
         for made in &mut self.owned_targets {
             if !made.all.colors.iter().any(surface) {
                 continue;
@@ -727,9 +728,9 @@ impl Plan {
             let old = std::mem::replace(&mut made.target, new);
             let known = self.targets.iter_mut().flatten().flatten();
             known.filter(|t| **t == old).for_each(|t| *t = new);
-            device.destroy_target(old)?
+            done = done.and(device.destroy_target(old))
         }
-        Ok(())
+        Ok(done?)
     }
 
     /// For a buffer that was made anew, such as a larger one. Everything else

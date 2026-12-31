@@ -538,8 +538,9 @@ impl Gpu {
             &self.streams,
             &self.maps,
             (self.parts, self.book.bytes.len() as u64),
-            self.course.insert(course),
+            &course,
         )?;
+        self.course = Some(course);
         let old = std::mem::replace(&mut self.groups, groups);
         let old = [
             Some(old.globals),
@@ -610,7 +611,8 @@ impl Gpu {
         if self.course.is_none() || device.surface(surface)? != self.info {
             self.renew(device, surface, look)?
         }
-        let course = self.course.as_mut().ok_or("The window has no plan")?;
+        // Out of its place until the groups fit it, so an error has all made anew.
+        let mut course = self.course.take().ok_or("The window has no plan")?;
         let (s, b) = (&mut self.streams, course.blobs);
         let mut posing = false;
         for (stream, blob, bytes) in [
@@ -631,6 +633,7 @@ impl Gpu {
             let rig = rig_group(device, &self.layouts, s, parts)?;
             device.destroy_group(std::mem::replace(&mut self.groups.rig, rig))?
         }
+        let course = self.course.insert(course);
 
         let s = &self.streams;
         let still = Still::new(
