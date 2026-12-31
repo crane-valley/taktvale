@@ -1,6 +1,6 @@
 use crate::{
     Key,
-    player_services::{Bindings, Slot, Text},
+    menu::{Bindings, Slot, Text},
 };
 
 pub(super) const BINDINGS: Bindings = &[

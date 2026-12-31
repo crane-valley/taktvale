@@ -1,5 +1,5 @@
 use super::*;
-use crate::{grove, stream::Grade};
+use crate::grove;
 use std::f32::consts::TAU;
 
 use super::places::height;
@@ -82,42 +82,34 @@ fn walking_stones(m: &mut Mesh) {
     }
 }
 
-fn meadow(m: &mut Mesh) {
+fn meadow(m: &mut Mesh, lean: bool) {
     for i in -8..8 {
         for j in -8..8 {
             let near = (-2..2).contains(&i) && (-2..2).contains(&j);
             let seed = 101 + (i + 8) * 16 + j + 8;
-            m.patch(if near { 0.101 } else { 0.21 }, |m, g| {
-                let mut r = Noise::seed(seed as u32);
-                let count = match g {
-                    Grade::Base => 9,
-                    Grade::Middle => 38,
-                    Grade::Fine => 151,
-                    Grade::Native if crate::lighting::get().lean => 13,
-                    Grade::Native => 39,
-                } * if near { 3 } else { 1 };
-                for n in 0..count {
-                    let x = (i as f32 + r.next()) * 8.;
-                    let z = (j as f32 + r.next()) * 8.;
-                    let p = on(x, z);
-                    let size = if near {
-                        r.between(0.45, 0.94)
-                    } else {
-                        r.between(0.66, 1.51)
-                    };
-                    if n == 0 {
-                        m.stone(p - Y * 0.035, V(0.087, 0.057, 0.119), 4, 0x968f67, STONE);
-                    }
-                    if trail(x, z) < 0.54 || x * x + z * z < 3.8 {
-                        continue;
-                    }
-                    let flower = (x * 0.91 + z * 0.72).sin() > 0.17 && r.next() < 0.4;
-                    if flower {
-                        grove::wildflower(m, p, &mut r, size * 0.79);
-                    }
-                    grove::tuft(m, p - Y * 0.025, &mut r, size);
+            let mut r = Noise::seed(seed as u32);
+            let count = if lean { 13 } else { 39 } * if near { 3 } else { 1 };
+            for n in 0..count {
+                let x = (i as f32 + r.next()) * 8.;
+                let z = (j as f32 + r.next()) * 8.;
+                let p = on(x, z);
+                let size = if near {
+                    r.between(0.45, 0.94)
+                } else {
+                    r.between(0.66, 1.51)
+                };
+                if n == 0 {
+                    m.stone(p - Y * 0.035, V(0.087, 0.057, 0.119), 4, 0x968f67, STONE);
                 }
-            });
+                if trail(x, z) < 0.54 || x * x + z * z < 3.8 {
+                    continue;
+                }
+                let flower = (x * 0.91 + z * 0.72).sin() > 0.17 && r.next() < 0.4;
+                if flower {
+                    grove::wildflower(m, p, &mut r, size * 0.79);
+                }
+                grove::tuft(m, p - Y * 0.025, &mut r, size);
+            }
         }
     }
     let mut r = Noise::seed(2361);
@@ -137,7 +129,7 @@ fn meadow(m: &mut Mesh) {
     }
 }
 
-fn wood(m: &mut Mesh) {
+fn wood(m: &mut Mesh, lean: bool) {
     let mut r = Noise::seed(40);
     for i in 0..290 {
         let dir = Z.offset(i as f32 * 2.39996);
@@ -157,9 +149,9 @@ fn wood(m: &mut Mesh) {
         let at = on(p.0, p.2) - Y * 0.19;
         let h = r.between(3.1, 7.4);
         if i % 5 == 2 || i % 7 == 0 {
-            grove::maple(m, at, &mut r, h * 0.83)
+            grove::maple(m, at, &mut r, h * 0.83, lean)
         } else {
-            grove::pine(m, at, h);
+            grove::pine(m, at, h, lean);
         }
         if i < 62 {
             let q = at + X * r.between(-1., 1.) + Z * r.between(-0.3, 0.29);
@@ -174,19 +166,20 @@ fn wood(m: &mut Mesh) {
         (6.7, 3.6, 6.62),
     ] {
         let p = on(x, z);
-        grove::maple(m, p, &mut r, h);
+        grove::maple(m, p, &mut r, h, lean);
         grove::border(m, p + X * 0.83, &mut r);
         grove::border(m, p - X * 0.72, &mut r);
     }
 }
 
-pub fn build(mut m: Mesh) -> Mesh {
+pub fn build(lean: bool) -> Mesh {
+    let mut m = Mesh::default();
     m.sky();
     earth(&mut m);
     walking_stones(&mut m);
-    meadow(&mut m);
-    crate::landscape::mountains(&mut m, V::default());
-    wood(&mut m);
+    meadow(&mut m, lean);
+    crate::mountains(&mut m, V::default(), lean);
+    wood(&mut m, lean);
     super::mill::tower(&mut m, hub());
     m
 }

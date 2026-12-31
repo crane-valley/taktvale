@@ -217,10 +217,7 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
             "workflow:projects",
             "viewer/alder-reach/cameras/hearthstead.json",
         ),
-        (
-            "checks:localization",
-            "viewer/alder-reach/src/player_services/common.tsv",
-        ),
+        ("checks:localization", "viewer/player/src/words.tsv"),
         (
             "checks:localization",
             "viewer/alder-reach/src/client/camp/dialogue.tsv",
@@ -299,18 +296,22 @@ fn cameras_and_shader_dependencies_are_independent_of_cargo() -> Result<()> {
     let rig = "viewer/presentation/art/warden.tvr";
     let graph = recipe_fixture([
         "docs/contact-results.json",
-        "viewer/alder-reach/shaders/village.hlsl",
+        "viewer/player/shaders/world.hlsl",
         "rules/combat/movement",
         camera,
         rig,
     ])?;
     let map = graph.owners()?;
     assert!(map["docs/contact-results.json"].contains("checks:tools/check"));
-    assert!(map["viewer/alder-reach/shaders/village.hlsl"].contains("generated:shaders"));
+    assert!(map["viewer/player/shaders/world.hlsl"].contains("generated:shaders"));
     assert!(map["rules/combat/movement"].contains("proof:combat"));
     assert!(map[camera].contains("kit:alder-reach"));
     assert!(!map[camera].contains("crate:viewer/alder-reach"));
-    for player in ["crate:viewer/presentation", "crate:viewer/alder-reach"] {
+    for player in [
+        "crate:viewer/presentation",
+        "crate:viewer/alder-reach",
+        "crate:viewer/emberford",
+    ] {
         assert!(map[rig].contains(player));
     }
     Ok(())

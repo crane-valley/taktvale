@@ -4,16 +4,19 @@ use std::collections::BTreeSet;
 
 pub(super) struct Policy {
     local: &'static [&'static str],
+    windows: &'static [&'static str],
     player: bool,
 }
 
-const NATIVE: [&str; 7] = [
+const NATIVE: [&str; 9] = [
     "taktvale-client",
     "taktvale-d3d12",
     "taktvale-frame",
     "taktvale-gpu",
     "taktvale-kit",
+    "taktvale-player",
     "taktvale-shell",
+    "taktvale-view",
     "taktvale-windows",
 ];
 
@@ -30,13 +33,23 @@ pub(super) fn policy(dir: &str) -> Option<Policy> {
             "taktvale-action",
             "taktvale-compound",
             "taktvale-localization",
+            "taktvale-view",
         ],
+        "viewer/emberford" => &["taktvale-emberford", "taktvale-localization"],
+        "viewer/player" => &["taktvale-player", "taktvale-localization"],
         "viewer/presentation" => &["taktvale-view"],
         _ => return None,
     };
     Some(Policy {
         local,
-        player: dir == "viewer/alder-reach",
+        windows: match dir {
+            "viewer/emberford" => &["taktvale-action", "taktvale-compound"],
+            _ => &[],
+        },
+        player: matches!(
+            dir,
+            "viewer/alder-reach" | "viewer/emberford" | "viewer/player"
+        ),
     })
 }
 
@@ -45,6 +58,7 @@ impl Policy {
         let mut required: BTreeSet<_> = self.local.iter().copied().collect();
         if self.player && windows {
             required.extend(NATIVE);
+            required.extend(self.windows);
             if cfg!(windows) {
                 required.insert("taktvale-shaders");
             }
@@ -82,7 +96,7 @@ const SUITES: &[(&str, &[&str])] = &[
     (
         "localization",
         &[
-            "viewer/alder-reach/src/player_services/common.tsv",
+            "viewer/player/src/",
             "viewer/alder-reach/src/client/camp/strings.tsv",
             "viewer/alder-reach/src/client/camp/dialogue.tsv",
         ],
@@ -127,6 +141,7 @@ const SUITES: &[(&str, &[&str])] = &[
     (
         "viewer/alder-reach",
         &[
+            "viewer/player/",
             "viewer/presentation/",
             "action/src/",
             "action/build.rs",
@@ -137,6 +152,11 @@ const SUITES: &[(&str, &[&str])] = &[
             "shell/",
         ],
     ),
+    (
+        "viewer/emberford",
+        &["viewer/player/src/words.tsv", "localization/"],
+    ),
+    ("viewer/player", &["localization/"]),
 ];
 
 fn selected(dir: &str, shared: &[&str], changes: &str) -> bool {
@@ -260,7 +280,12 @@ mod tests {
         );
         assert_eq!(
             suites("localization/src/lib.rs\0"),
-            ["localization", "viewer/alder-reach"]
+            [
+                "localization",
+                "viewer/alder-reach",
+                "viewer/emberford",
+                "viewer/player"
+            ]
         );
         assert_eq!(
             suites("formats/pack/src/lib.rs\0"),
@@ -270,12 +295,19 @@ mod tests {
         assert!(suites("action/Cargo.lock\0").contains(&"tools/assets"));
         assert!(suites("viewer/alder-reach/scenes/alder-fair.json\0").contains(&"formats/pack"));
         assert!(suites("action/examples/alder-reach.json\0").contains(&"formats/pack"));
-        for table in ["player_services/common", "client/camp/dialogue"] {
-            assert_eq!(
-                suites(&format!("viewer/alder-reach/src/{table}.tsv\0")),
-                ["localization", "viewer/alder-reach"]
-            );
-        }
+        assert_eq!(
+            suites("viewer/player/src/words.tsv\0"),
+            [
+                "localization",
+                "viewer/alder-reach",
+                "viewer/emberford",
+                "viewer/player"
+            ]
+        );
+        assert_eq!(
+            suites("viewer/alder-reach/src/client/camp/dialogue.tsv\0"),
+            ["localization", "viewer/alder-reach"]
+        );
         assert_eq!(
             suites("materials/procedural/src/lib.rs\0"),
             ["materials/procedural"]
@@ -332,7 +364,9 @@ mod tests {
     #[test]
     fn a_workflow_edit_cannot_mix_the_display_and_game_dependencies() {
         let action = "taktvale-action v1\ntaktvale-compound v1\n";
-        let alder = format!("taktvale-alder v1\ntaktvale-localization v1\npng v1\n{action}");
+        let alder = format!(
+            "taktvale-alder v1\ntaktvale-localization v1\ntaktvale-view v1\npng v1\n{action}"
+        );
         for (root, tree, unrelated) in [
             ("action", action, "winit"),
             ("viewer/alder-reach", alder.as_str(), "taktvale-observer"),
@@ -360,22 +394,34 @@ mod tests {
     }
 
     #[test]
-    fn only_the_windows_player_links_the_native_renderer() {
-        let dir = "viewer/alder-reach";
-        let rule = policy(dir).unwrap();
-        let base = "taktvale-alder v1\ntaktvale-localization v1\ntaktvale-action v1\ntaktvale-compound v1\n";
-        let mut windows = base.to_owned();
-        for name in NATIVE
-            .into_iter()
-            .chain(cfg!(windows).then_some("taktvale-shaders"))
-        {
-            windows.push_str(&format!("{name} v1\n"))
+    fn only_the_windows_players_link_the_native_renderer() {
+        const RULES: [&str; 2] = ["taktvale-action", "taktvale-compound"];
+        let words = "taktvale-localization v1\n";
+        let row = |name: &str| format!("{name} v1\n");
+        let rules = RULES.map(row).concat();
+        for (dir, base, only) in [
+            (
+                "viewer/alder-reach",
+                format!("taktvale-alder v1\ntaktvale-view v1\n{words}{rules}"),
+                "",
+            ),
+            (
+                "viewer/emberford",
+                format!("taktvale-emberford v1\n{words}"),
+                rules.as_str(),
+            ),
+            ("viewer/player", format!("taktvale-player v1\n{words}"), ""),
+        ] {
+            let rule = policy(dir).unwrap();
+            let shaders = cfg!(windows).then_some("taktvale-shaders");
+            let native: String = NATIVE.into_iter().chain(shaders).map(row).collect();
+            let windows = format!("{base}{native}{only}");
+            rule.validate(dir, &base, false).unwrap();
+            rule.validate(dir, &windows, true).unwrap();
+            assert!(rule.validate(dir, &base, true).is_err());
+            assert!(rule.validate(dir, &windows, false).is_err());
+            let missing = windows.replace("taktvale-shell v1\n", "");
+            assert!(rule.validate(dir, &missing, true).is_err());
         }
-        rule.validate(dir, base, false).unwrap();
-        rule.validate(dir, &windows, true).unwrap();
-        assert!(rule.validate(dir, base, true).is_err());
-        assert!(rule.validate(dir, &windows, false).is_err());
-        let missing = windows.replace("taktvale-shell v1\n", "");
-        assert!(rule.validate(dir, &missing, true).is_err());
     }
 }

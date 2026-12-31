@@ -3,9 +3,9 @@
 For a shell-only example, see [Check a change on Linux](#check-a-change-on-linux).
 
 Change one strike in [Emberford](emberford.md), find the first different
-event and check the replay. Work on a copy. Emberford has no player in this
-revision. For a game with a window, [try Alder Reach](#try-alder-reach) and
-build its verified ZIP. For a repeatable check of that game,
+event and check the replay. Work on a copy. [Play your edit in a window](emberford-player.md)
+with `taktvale-emberford play MISSION`. For a game with a verified ZIP,
+[try Alder Reach](#try-alder-reach). For a repeatable check of that game,
 [pass your edits to the workflow](project-workflow.md#verify-your-own-edits)
 to replay, interrupt a save, verify the ZIP and undo in one command.
 The workflow checks a guarded list of replacements or a complete

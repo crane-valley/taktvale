@@ -25,6 +25,7 @@ impl Mesh {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Puff {
     pub center: V,
     pub width: f32,

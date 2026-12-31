@@ -66,7 +66,7 @@ fn verify_the_rendered_album_and_reject_substitutions() -> Result<()> {
     let manifest = folder.join("capture.json");
     let mut doc: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     for shot in ["shot-mill", "shot-fireside"] {
-        assert_eq!(doc["geometry"][shot]["scenery_uploads"], 1);
+        assert_eq!(doc["geometry"][shot]["page_uploads"], 1);
         assert_eq!(doc["geometry"][shot]["wind_uploads"], 1);
     }
     assert!(run(&["verify", name, CAMERA, "--fair"]).is_err());

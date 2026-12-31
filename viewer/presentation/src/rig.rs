@@ -24,11 +24,14 @@ impl Draw {
     }
 }
 
+/// The packed rig of the travelling characters.
+pub const WARDEN: &[u8] = include_bytes!("../art/warden.tvr");
+
 impl Book {
     /// Start with only the rig used by the travelling characters.
     pub fn travellers() -> Result<Self> {
         let mut book = Self::default();
-        book.add(include_bytes!("../art/warden.tvr"))?;
+        book.add(WARDEN)?;
         Ok(book)
     }
 

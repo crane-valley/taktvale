@@ -116,7 +116,7 @@ fn presentation_tracks_cameras_and_shader_outputs_separately_from_a_client_build
     capture.inputs.insert(camera.into(), digest(b"second"));
     let c = region::identities(&capture)?;
     assert_ne!(b["presentation"], c["presentation"]);
-    let shader = "viewer/alder-reach/village_fragment.dxil";
+    let shader = "viewer/player/world_fragment.dxil";
     capture.generated.insert(shader.into(), digest(b"code"));
     assert_ne!(
         c["presentation"],

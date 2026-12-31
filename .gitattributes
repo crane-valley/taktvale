@@ -22,4 +22,5 @@ host/room/** text eol=lf
 viewer/** text eol=lf
 action/** text eol=lf
 viewer/presentation/art/*.tvr binary
+viewer/emberford/art/*.tvr binary
 tools/art/** text eol=lf

@@ -13,16 +13,19 @@ mod still;
 pub(crate) mod tests;
 
 use crate::{
-    Controls, Key,
-    gpu::{Easel, Frame, Mode},
-    lighting::{self, Look},
+    Key,
+    desk::Desk,
+    gpu::{Easel, Frame, Land, Mode, Page},
+    look::Look,
     math::*,
+    menu::{Cue, Menu},
     mesh::*,
     play,
 };
 use anyhow::{Context, Result, bail, ensure};
+use play::Game;
 const FAIR: &str = include_str!("../../scenes/alder-fair.json");
-use std::{fs::File, io::Write, path::Path, time::Duration};
+use std::{fs::File, io::Write, path::Path, slice, time::Duration};
 use taktvale_action::camp::{store::Store, *};
 
 #[derive(Clone, Copy, Default)]
@@ -33,22 +36,17 @@ struct Pose {
     from: V,
 }
 pub(crate) struct Village {
-    pub menu: crate::player_services::Menu,
+    desk: Desk,
     world: Camp,
     props: props::Lots,
-    pub camera: Camera,
-    pub controls: Controls,
-    pub look: Look,
     poses: [Pose; 4],
     seat: usize,
     target: usize,
     item: usize,
     frames: u32,
     budget: u64,
-    mode: Mode,
     help: bool,
-    pub paused: bool,
-    hide: bool,
+    cutaway: bool,
     inspecting: bool,
     message: Option<Notice>,
     ttl: u16,
@@ -58,7 +56,6 @@ pub(crate) struct Village {
     host: Option<host::Host>,
     link: Option<crate::online::Link>,
     full: bool,
-    pub fps: Option<u16>,
     clock: u32,
     ready: u32,
 }
@@ -72,17 +69,11 @@ fn starting(args: &[String]) -> Result<Plan> {
     Ok(p)
 }
 
-pub(crate) fn terrain() -> Mesh {
-    let mut mesh = alder::build(Mesh::default());
-    mesh.cutaway = true;
-    mesh
-}
-
 impl Village {
-    fn replay(p: &Plan, n: usize) -> Result<Self> {
-        Ok(Self::new(simulate(p, n)?, n as u64))
+    fn replay(p: &Plan, n: usize, look: Look) -> Result<Self> {
+        Ok(Self::new(simulate(p, n)?, n as u64, look))
     }
-    fn new(world: Camp, count: u64) -> Self {
+    fn new(world: Camp, count: u64, look: Look) -> Self {
         let props = props::lots(&world);
         let mut camera = Camera::new(View::Orbit);
         camera.radius = 4.1;
@@ -96,35 +87,31 @@ impl Village {
             yaw: [-1.44, 1.87, -2.29, 2.57][i],
             ..Pose::default()
         });
+        let menu = Menu::silent(settings::BINDINGS).with_dialogue(
+            &M::Tale,
+            &[
+                (
+                    &M::VoiceOne,
+                    &M::Telling {
+                        actor: crate::game_text::Gender::Male,
+                        count: 5,
+                    },
+                ),
+                (&M::VoiceTwo, &M::Answer),
+            ],
+        );
         Self {
+            desk: Desk::new(menu, camera, look),
             world,
             props,
-            camera,
-            controls: Controls::default(),
-            look: lighting::get(),
-            menu: crate::player_services::Menu::silent(settings::BINDINGS).with_dialogue(
-                M::Tale,
-                &[
-                    (
-                        M::VoiceOne,
-                        M::Telling {
-                            actor: crate::game_text::Gender::Male,
-                            count: 5,
-                        },
-                    ),
-                    (M::VoiceTwo, M::Answer),
-                ],
-            ),
             poses,
             seat: 0,
             target: 0,
             item: 0,
             frames: 0,
             budget: 0,
-            mode: Mode::Colour,
             help: false,
-            paused: false,
-            hide: false,
+            cutaway: true,
             inspecting: false,
             message: None,
             ttl: 0,
@@ -134,7 +121,6 @@ impl Village {
             host: None,
             link: None,
             full: false,
-            fps: lighting::get().fps,
             clock: 0,
             ready: 0,
         }
@@ -155,9 +141,9 @@ impl Village {
     }
     pub fn lens(&self, aspect: f32) -> Lens {
         let p = self.focus();
-        if self.camera.view == View::Fixed {
+        if self.desk.camera.view == View::Fixed {
             let away = V(0.05, 1., 0.46).unit();
-            let eye = p + away * self.camera.radius * 2.53;
+            let eye = p + away * self.desk.camera.radius * 2.53;
             let forward = -away;
             let right = forward.cross(Y).unit();
             Lens {
@@ -169,7 +155,7 @@ impl Village {
                 focal: 1.92,
             }
         } else {
-            let mut lens = self.camera.lens(p - Y * 0.666, p, aspect);
+            let mut lens = self.desk.camera.lens(p - Y * 0.666, p, aspect);
             let ground = alder::on(lens.eye.0, lens.eye.2).1 + 0.28;
             if lens.eye.1 < ground {
                 lens.eye.1 = ground;
@@ -184,9 +170,6 @@ impl Village {
         self.message = Some(notice.into());
         self.ttl = 145;
     }
-    pub fn connected(&self) -> bool {
-        self.link.is_some()
-    }
     fn racing(&self) -> bool {
         self.race().is_some()
     }
@@ -197,12 +180,6 @@ impl Village {
         self.link
             .as_ref()
             .is_some_and(|s| s.role == store::session::Role::Observer)
-    }
-    pub fn busy(&self) -> bool {
-        if let Some(link) = &self.link {
-            return link.busy();
-        }
-        self.host.as_ref().is_some_and(|h| h.busy)
     }
     fn install(&mut self, camp: Camp, cursor: u64) {
         if camp
@@ -241,8 +218,7 @@ impl Village {
     fn feedback(&mut self, input: Input, reply: &Reply) {
         if let Some(r) = reply.receipts.first() {
             if reply.status == Status::Committed {
-                use crate::player_services::Cue;
-                self.menu.cue(match r.effect {
+                self.desk.menu.cue(match r.effect {
                     Effect::Moved => Cue::Step,
                     Effect::Harvested { .. } | Effect::Transferred { .. } | Effect::Ate => {
                         Cue::Gather
@@ -309,7 +285,7 @@ impl Village {
             if p.inputs.len() > MAX_ACTIONS || serde_json::to_vec(p)?.len() > MAX_BYTES {
                 p.inputs.truncate(old);
                 self.full = true;
-                self.paused = true;
+                self.desk.paused = true;
                 return Ok(());
             }
         }
@@ -336,7 +312,7 @@ impl Village {
             self.submit(input)?;
         }
         if self.count >= self.script.as_ref().unwrap().inputs.len() as u64 {
-            self.paused = true;
+            self.desk.paused = true;
         }
         Ok(())
     }
@@ -401,10 +377,10 @@ impl Village {
         }
     }
     fn site(&self) -> Option<Cell> {
-        let front = (-Z).offset(if self.camera.view == View::Fixed {
+        let front = (-Z).offset(if self.desk.camera.view == View::Fixed {
             0.
         } else {
-            self.camera.azimuth
+            self.desk.camera.azimuth
         });
         let p = self.player().at;
         let point = [
@@ -448,9 +424,9 @@ impl Village {
             self.clock = 0;
             self.submit(Input::Advance(60))?;
         } else if self.ready == 0 {
-            let d = self.controls.input(self.camera);
-            if d.x != 0 || d.z != 0 {
-                self.order(Task::Walk([d.x, d.z]))?;
+            let step = self.desk.controls.steps(self.desk.camera);
+            if step != [0; 2] {
+                self.order(Task::Walk(step))?;
                 self.ready = 6;
             }
         }
@@ -477,85 +453,71 @@ impl Village {
         draw: impl FnOnce(&Frame<'_>) -> R,
     ) -> R {
         let moving = props::compose(self, mode, markers);
-        let hud = hud && !self.menu.visible();
-        let overlay = if hud && !self.hide && !self.look.clean && mode != Mode::Depth {
+        let hud = hud && !self.desk.menu.visible();
+        let overlay = if hud && !self.desk.hide && !self.desk.look.clean && mode != Mode::Depth {
             panel::draw(self, lens, size).0
         } else {
             vec![]
         };
         draw(&Frame {
-            look: self.look,
-            settings: self.menu.visible().then_some(&self.menu),
+            look: self.desk.look,
+            menu: self.desk.menu.visible().then_some(&self.desk.menu),
             lens,
             focus: self.focus(),
+            cutaway: f32::from(u8::from(self.cutaway)),
             seconds: self.seconds(),
             mode,
+            pages: slice::from_ref(&self.props.page),
             moving: &moving,
             overlay: &overlay,
         })
     }
-    pub fn tick(&self) -> u32 {
+}
+
+impl play::Game for Village {
+    const TITLE: &'static str = "Taktvale  |  Alder Reach";
+
+    fn land(lean: bool) -> Land {
+        alder::build(lean).into()
+    }
+    fn desk(&self) -> &Desk {
+        &self.desk
+    }
+    fn desk_mut(&mut self) -> &mut Desk {
+        &mut self.desk
+    }
+    fn tick(&self) -> u32 {
         self.frames
     }
-    pub fn cursor(&self) -> u64 {
+    fn marker(&self) -> u64 {
         self.count
     }
-    pub fn picture<R>(&self, size: [u32; 2], draw: impl FnOnce(&Frame<'_>) -> R) -> R {
-        let lens = self.lens(size[0] as f32 / size[1] as f32);
-        self.frame_at(self.mode, lens, !self.look.clean, true, size, draw)
-    }
-
-    pub fn blur(&mut self) {
-        self.controls = Controls::default();
-        self.menu.blur();
-    }
-    pub fn translate(&mut self, key: Key, pressed: bool) -> Option<Key> {
-        let visible = self.menu.visible();
-        let action = self.menu.input(key, pressed);
-        if self.menu.visible() != visible {
-            self.blur();
+    fn busy(&self) -> bool {
+        if let Some(link) = &self.link {
+            return link.busy();
         }
-        action
+        self.host.as_ref().is_some_and(|h| h.busy)
     }
-    pub fn button(&mut self, key: Key) -> Result<()> {
+    fn connected(&self) -> bool {
+        self.link.is_some()
+    }
+    fn picture<R>(&self, size: [u32; 2], draw: impl FnOnce(&Frame<'_>) -> R) -> Result<R> {
+        let lens = self.lens(size[0] as f32 / size[1] as f32);
+        let markers = !self.desk.look.clean;
+        Ok(self.frame_at(self.desk.mode, lens, markers, true, size, draw))
+    }
+    fn button(&mut self, key: Key) -> Result<()> {
+        if self.desk.button(key) {
+            if key == Key::F11 {
+                self.flash(Notice::Rate(self.desk.look.fps))
+            }
+            return Ok(());
+        }
         match key {
-            Key::F5 => self.look.light = (self.look.light + 1) % 3,
-            Key::F6 => self.look.fill = !self.look.fill,
-            Key::F11 => {
-                self.fps = match self.fps {
-                    Some(30) => Some(60),
-                    Some(60) => Some(120),
-                    Some(120) => None,
-                    _ => Some(30),
-                };
-                self.flash(Notice::Rate(self.fps));
-            }
-            Key::P if !self.full => self.paused = !self.paused,
-            Key::C => {
-                self.camera.view = if self.camera.view == View::Orbit {
-                    View::Fixed
-                } else {
-                    View::Orbit
-                }
-            }
-            Key::F1 => self.hide = !self.hide,
+            Key::P if !self.full => self.desk.paused = !self.desk.paused,
             Key::H => {
                 self.help = !self.help;
-                self.hide = false;
-            }
-            Key::F2 => {
-                self.mode = if self.mode == Mode::Depth {
-                    Mode::Colour
-                } else {
-                    Mode::Depth
-                }
-            }
-            Key::F3 => {
-                self.mode = if self.mode == Mode::Contact {
-                    Mode::Colour
-                } else {
-                    Mode::Contact
-                }
+                self.desk.hide = false;
             }
             Key::Digit1 | Key::Digit2 | Key::Digit3 | Key::Digit4
                 if self.connected() && !self.watching() =>
@@ -573,13 +535,13 @@ impl Village {
             }
             Key::Q => self.target = (self.target + 1) % self.targets().len().max(1),
             Key::Tab if !self.racing() => self.item = (self.item + 1) % ITEMS.len(),
-            Key::Period if self.paused && self.script.is_some() => {
+            Key::Period if self.desk.paused && self.script.is_some() => {
                 self.next()?;
                 for p in &mut self.poses {
                     p.walk = 0;
                 }
             }
-            _ if self.script.is_some() || self.paused || self.watching() => {}
+            _ if self.script.is_some() || self.desk.paused || self.watching() => {}
             Key::J if self.connected() => self.flash(M::HostTime),
             Key::E | Key::R | Key::T => self.interact(key)?,
             Key::F => self.order(Task::Eat)?,
@@ -608,21 +570,21 @@ impl Village {
         }
         Ok(())
     }
-    pub fn update(&mut self, dt: Duration) -> Result<()> {
+    fn update(&mut self, dt: Duration) -> Result<()> {
         self.poll_link()?;
         if let Some(h) = &mut self.host
             && let Some(p) = h.poll()?
         {
             self.accept(p);
         }
-        if !self.paused {
+        if !self.desk.paused {
             self.budget += dt.as_nanos().min(1_000_000_000) as u64 * 60;
-            while self.budget >= 1_000_000_000 && !self.paused {
+            while self.budget >= 1_000_000_000 && !self.desk.paused {
                 self.budget -= 1_000_000_000;
                 self.step()?;
             }
         }
-        if self.paused {
+        if self.desk.paused {
             self.budget = 0;
         }
         Ok(())
@@ -631,7 +593,7 @@ impl Village {
 
 fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     if !smoke {
-        g.menu.start("alder-reach.json", g.connected());
+        g.desk.menu.start("alder-reach.json", g.connected());
     }
     let mut g = play::run(g, smoke)?;
     if let Some(host) = &mut g.host
@@ -665,22 +627,22 @@ fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn durable(store: Store) -> Result<()> {
-    let mut g = Village::new(store.camp().clone(), store.cursor());
+fn durable(store: Store, look: Look) -> Result<()> {
+    let mut g = Village::new(store.camp().clone(), store.cursor(), look);
     g.host = Some(host::Host::start(store)?);
-    g.paused = true;
+    g.desk.paused = true;
     launch(g, false, None)
 }
 
-pub fn run(args: &[String]) -> Result<()> {
+pub fn run(look: Look, args: &[String]) -> Result<()> {
     match args {
         [op, addr, seat] if op == "join" || op == "join-smoke" => {
-            online::join(addr, seat, op == "join-smoke")
+            online::join(look, addr, seat, op == "join-smoke")
         }
         [op, addr, path, rest @ ..] if op == "host" || op == "host-smoke" => {
-            online::host(addr, path, Some(rest), op == "host-smoke")
+            online::host(look, addr, path, Some(rest), op == "host-smoke")
         }
-        [op, addr, path] if op == "rehost" => online::host(addr, path, None, false),
+        [op, addr, path] if op == "rehost" => online::host(look, addr, path, None, false),
         [op] if op == "fair" => {
             print!("{FAIR}");
             Ok(())
@@ -689,7 +651,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let demo = op == "demo";
             let p = if demo { plan(rest)? } else { starting(rest)? };
             let n = if demo { 0 } else { p.inputs.len() };
-            let mut g = Village::replay(&p, n)?;
+            let mut g = Village::replay(&p, n, look)?;
             if demo {
                 g.script = Some(p);
             }
@@ -702,18 +664,18 @@ pub fn run(args: &[String]) -> Result<()> {
                 "Provide a new recording file"
             );
             let n = p.inputs.len();
-            let mut g = Village::replay(&p, n)?;
+            let mut g = Village::replay(&p, n, look)?;
             g.record = Some(p);
-            g.paused = true;
+            g.desk.paused = true;
             launch(g, false, Some(Path::new(path)))
         }
         [op, path, rest @ ..] if op == "new" => {
             let p = starting(rest)?;
             let mut store = Store::create(Path::new(path), p.map.clone())?;
             store.run_plan(&p, p.inputs.len())?;
-            durable(store)
+            durable(store, look)
         }
-        [op, path] if op == "resume" => durable(Store::open(Path::new(path))?),
-        _ => still::run(args),
+        [op, path] if op == "resume" => durable(Store::open(Path::new(path))?, look),
+        _ => still::run(look, args),
     }
 }

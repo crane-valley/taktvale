@@ -2,8 +2,8 @@
 
 Four travelers gather supplies, forge equipment, light a hearth, face a creature in its den and carry a seal to a signal tower. Edit the entire expedition in [one JSON file](../action/examples/emberford.json). Run it offline with the action CLI or [local MCP tools](mcp.md). The four seats share a clock, a camp inventory and one instance of the [wildlife simulation](ridgewater.md).
 
-This revision has rules, party hosts and saves but no window. A player on
-the engine's rendering layers will use the same missions and saves.
+[Play it in a window](emberford-player.md) on Windows with the same missions
+and saves.
 
 Chain missions into [The Beacon Road](expedition-campaigns.md). A party
 can bring home supplies, choose its next route and resume on another host.

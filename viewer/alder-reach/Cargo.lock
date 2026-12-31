@@ -289,7 +289,8 @@ dependencies = [
  "taktvale-action",
  "taktvale-client",
  "taktvale-localization",
- "taktvale-shaders",
+ "taktvale-player",
+ "taktvale-view",
 ]
 
 [[package]]
@@ -351,6 +352,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktvale-player"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha2",
+ "taktvale-client",
+ "taktvale-localization",
+ "taktvale-shaders",
+ "taktvale-view",
+]
+
+[[package]]
 name = "taktvale-shaders"
 version = "0.1.0"
 dependencies = [
@@ -362,6 +377,15 @@ dependencies = [
 [[package]]
 name = "taktvale-shell"
 version = "0.1.0"
+
+[[package]]
+name = "taktvale-view"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "taktvale-windows"

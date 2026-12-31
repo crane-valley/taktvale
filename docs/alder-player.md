@@ -173,7 +173,7 @@ final state is
 
 ## Rendering and limits
 
-The Windows executable starts from the [game client](adr/0006-one-crate-to-start-a-game.md) and draws with the [rendering layers](adr/0002-rendering-layers.md) over Direct3D 12. [One plan](../viewer/alder-reach/src/client/gpu/plan.rs) orders the passes of a frame. The terrain stays resident.
+The Windows executable starts from the [game client](adr/0006-one-crate-to-start-a-game.md) and draws with the [rendering layers](adr/0002-rendering-layers.md) over Direct3D 12. Its window, menu and renderer are the [player that it shares with Emberford](adr/0009-share-the-player-between-two-games.md). [One plan](../viewer/player/src/gpu/plan.rs) orders the passes of a frame. The terrain stays resident.
 
 * Full uses four samples, a 2048-square sun shadow and a 256-square cube face for the nearest light. Lean uses one sample, a 1024-square sun shadow and no local shadow cube. Four additional lamps can provide fill.
 * Landscape buffers split on whole triangles at 128 MiB per page. A separate resident layer changes when the resources or buildings change. Replacement invalidates cached local shadows. Actors and the overlay are written anew for every frame.

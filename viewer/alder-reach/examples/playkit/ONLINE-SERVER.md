@@ -12,9 +12,7 @@ organizer owns a private directory called `../private`.
 1. Check the source identifier with `./taktvale-online info`. All peers
    must use the same source. For a two-player building race run
    `./taktvale-online provision race 2 ../private/room`. Substitute
-   `alder` and a seat count from 2 through 4 for co-op. `emberford` also
-   works, but the play kit has no window for it. Its players connect
-   their own client through `./taktvale-online join`.
+   `emberford` or `alder` and a seat count from 2 through 4 for co-op.
 2. Privately deliver each numbered player directory only to its owner.
    The host needs only the host directory. The relay needs only the relay
    directory. Protect each as a key. Issue a new room for new members,

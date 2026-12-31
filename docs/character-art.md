@@ -72,6 +72,22 @@ the second set of limbs.
 Different DCC versions can change triangulation or normals. Compare
 the compiled file on both machines when testing rendering.
 
+## The guardian
+Use `character-art draft bellback scratch/bellback.json` to create the
+[guardian of Emberford](../viewer/presentation/examples/character-art/bellback.rs).
+Use the same Blender bridge and packer as for the warden, and put the
+result under `viewer/emberford/art/`. The asset has 11 unique parts,
+43,739 vertices and 66,446 triangles in 1,098,864 bytes. Its digest
+starts with `ef421ff5d4a097f5`. The game places the parts 29 times.
+The flared mane moves with the cheeks, the beard follows the jaw and the
+smaller bells follow the orientation of the main bell.
+
+Six articulated legs alternate between two tripods during approach.
+The shell, bell, standards and head follow the encounter. The crown
+position comes from the same sphere as the combat rules. Antlers, flags
+and whiskers do not extend the hit volume. Cloth movement and the jaw use
+the display tick.
+
 ## Interchange
 
 The work file has an eight-byte `TVPART01` signature and a little-endian
@@ -79,8 +95,8 @@ u32 part count. Each part has a 24-byte zero-padded ASCII name and a
 u32 triangle count. Each triangle has three corners in order. A corner
 stores seven little-endian binary32 values for position, unit normal
 and bend weight, then five bytes for the surface, palette slot and
-three colour channels. Local axes use metres with Y up. The warden faces
-negative Z. The bridge converts to and from the Z-up editing convention.
+three colour channels. Local axes use metres with Y up. The warden and the
+guardian face negative Z. The bridge converts to and from the Z-up editing convention.
 
 ## Compiled asset
 

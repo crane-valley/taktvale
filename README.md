@@ -14,11 +14,11 @@ With just the executable, run `taktvale --read-only project source emberford` or
 
 [![Four builders gather around a cooking fire below the windmill at the harvest fair](docs/screenshots/alder-reach.jpg)](docs/alder-player.md)
 
-[Alder Reach](docs/alder-player.md) is the one sample with a window in this revision. [Build its kit](docs/alder-player.md#make-a-kit) for a folder with the player, an editable plan and its cameras. The other samples run headless through the CLI, [MCP](docs/mcp.md) and local hosts. [ADR 0005](docs/adr/0005-retire-old-renderers-and-samples.md) explains why.
+[Alder Reach](docs/alder-player.md) and [Emberford](docs/emberford-player.md) have a window on Windows. [Build a kit](docs/alder-player.md#make-a-kit) of Alder Reach for a folder with the player, an editable plan and its cameras. The other samples run headless through the CLI, [MCP](docs/mcp.md) and local hosts. [ADR 0005](docs/adr/0005-retire-old-renderers-and-samples.md) explains why.
 
 | Sample | What you can try |
 | --- | --- |
-| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. Gather, craft, build a fire, defeat a guardian and return with one seal. [Host a party](docs/emberford-party.md) of headless clients, [recover a host](docs/emberford-recovery.md) or [join over a LAN or relay](docs/online-play.md) with your own client. |
+| [Emberford](docs/emberford.md) | Author a four-seat survival expedition in JSON. [Gather, craft, build a fire, defeat a guardian](docs/emberford-player.md) and return with one seal. [Host a party](docs/emberford-party.md), [recover a host](docs/emberford-recovery.md) or [join over a LAN or relay](docs/online-play.md). |
 | [Bellback](docs/bellback.md) | Fight a large opponent with three companions or [host a loopback party](docs/party.md). Change a weapon path in JSON and explain a disputed hit. |
 | [Ridgewater](docs/ridgewater.md) | Trace herds near moving players. Request one region, apply a delta and measure recovery after packet loss in a local simulation. |
 | [Alder Reach](docs/alder-reach.md) | [Build a village](docs/alder-player.md) with four local builders, record a plan and replay it in the CLI or MCP. [Save and resume](docs/settlement-storage.md) across a chunk boundary. [Invite friends or race another builder](docs/online-play.md). |

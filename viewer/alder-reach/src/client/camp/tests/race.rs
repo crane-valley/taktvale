@@ -27,16 +27,12 @@ fn play(render: bool) -> Result<()> {
     ));
     fs::create_dir(&path)?;
     let d = Root(path);
-    let mut a = if render {
-        Village::new(simulate(&starting(&[])?, 0)?, 0)
-    } else {
-        fresh()?
-    };
+    let mut a = fresh()?;
     let mut b = fresh()?;
     let store = Store::create(&d.0.join("world"), a.world.map().clone())?;
     let size = [1280, 720];
     let mut easel = if render {
-        Some(Easel::new(&terrain(), size, a.look)?)
+        Some(Easel::new(&Village::land(false), size, a.desk.look)?)
     } else {
         None
     };

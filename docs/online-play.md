@@ -69,9 +69,10 @@ identity separately before use.
 ./taktvale-online play ../private/team/player-2 --direct 192.168.1.20:42423
 ```
 
-Emberford has no window in this revision. Its rooms still provision, host,
-relay and observe. `play` refuses them. Use `join` with the same identity
-and route, then connect your own client to the loopback port it reports.
+For Emberford, add `--guide` after the address to start on the script and
+`--record NEW_SAVE` to keep the inputs. To connect a client of your own, use
+`join` in place of `play` with the same identity and route. It reports a
+loopback port.
 
 For an Internet game put the relay on an operator-controlled host with
 one reachable TCP port. Run it first. The world stays on the game host.

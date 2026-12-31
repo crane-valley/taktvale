@@ -13,9 +13,10 @@ returns to the menu. F4 closes both.
 
 | Screen | Where to edit |
 | --- | --- |
-| Resource names, action count, conversation page, settings shortcut and binding prompts | [Shared terms](../viewer/alder-reach/src/player_services/common.tsv) |
+| Resource names, action count, conversation page, settings shortcut and binding prompts | [Shared terms](../viewer/player/src/words.tsv) and the [menu's own phrases](../viewer/player/src/menu/phrases.tsv) |
 | Gathering, recipes, placement, race, saves, recovery and session feedback | [Alder Reach](../viewer/alder-reach/src/client/camp/strings.tsv) |
 | Conversations in the settlement | [Settlement dialogue](../viewer/alder-reach/src/client/camp/dialogue.tsv) |
+| Goals, sites, guardian attacks, results and party state of the expedition | [Emberford](../viewer/emberford/src/strings.tsv) |
 
 ## Translate with a coding agent
 
@@ -35,7 +36,7 @@ bash tools/check.sh localize export "$catalog" de --from ja --id GivePlayer > "$
 # Edit only entries[].translation in the JSON file.
 bash tools/check.sh localize preview "$catalog" de "$job"
 bash tools/check.sh localize apply "$catalog" de "$job"
-bash tools/check.sh localize check viewer/alder-reach/src/player_services/common.tsv \
+bash tools/check.sh localize check viewer/player/src/words.tsv \
     "$catalog" viewer/alder-reach/src/client/camp/dialogue.tsv
 git diff -- "$catalog"
 ```
@@ -110,7 +111,7 @@ bash tools/check.sh localize render "$catalog" ru Telling - \
 JSON
 # Review all variants and page breaks before applying.
 bash tools/check.sh localize apply "$catalog" ru "$job"
-bash tools/check.sh localize check viewer/alder-reach/src/player_services/common.tsv \
+bash tools/check.sh localize check viewer/player/src/words.tsv \
     viewer/alder-reach/src/client/camp/strings.tsv "$catalog"
 git diff -- "$catalog"
 ```
@@ -333,7 +334,7 @@ in each exported entry. The corresponding `decimal_input` and
 Change only `translation`. Re-export a draft if its requirements change.
 
 ```bash
-shared=viewer/alder-reach/src/player_services/common.tsv
+shared=viewer/player/src/menu/phrases.tsv
 bash tools/check.sh localize render "$shared" en PagePosition - <<'JSON'
 [{"page":11,"total":"25"},{"page":21,"total":"25"}]
 JSON
@@ -441,7 +442,7 @@ whole line including any padding in the same units as `width`, or
 `None` for missing metrics. Inspect `text`, `width` and `emergency`
 on each line of each page. Bound formatted passages to 65,536 bytes.
 An unsupported input, invalid size, missing measurement or indivisible
-cluster wider than the line returns an error. The [reader](../viewer/alder-reach/src/player_services/reader.rs)
+cluster wider than the line returns an error. The [reader](../viewer/player/src/menu/reader.rs)
 keeps speakers separate, reflows on resize and reuses its current book
 and cached page geometry. A game supplies its own text and
 parameters through `Menu::with_dialogue`.
@@ -475,7 +476,7 @@ words when drawing so that an existing notice follows a language change.
 Names from the authored data stay literal. Never write a display
 translation back into authored data, a save, replay, protocol or digest.
 
-The [Windows HUD](../viewer/alder-reach/src/player_services/labels.rs) shares the
+The [Windows HUD](../viewer/player/src/menu/labels.rs) shares the
 settings font cache. It fits a [measured row](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-gettextextentpoint32w)
 to its space. A missing glyph retries the entire message in English,
 including nested terms. The last fallback uses simple strokes. Silent

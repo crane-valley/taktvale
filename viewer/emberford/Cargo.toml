@@ -1,0 +1,23 @@
+[package]
+name = "taktvale-emberford"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+include = ["src/**", "art/**", "build.rs", "Cargo.toml", "Cargo.lock"]
+
+[build-dependencies]
+taktvale-localization = { path = "../../localization" }
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+taktvale-action = { path = "../../action" }
+taktvale-client = { path = "../../client" }
+taktvale-localization = { path = "../../localization", default-features = false, features = ["layout"] }
+taktvale-player = { path = "../player" }
+taktvale-view = { path = "../presentation" }
+anyhow = "1"
+png = "0.18"
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

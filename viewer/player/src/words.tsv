@@ -1,0 +1,15 @@
+id	en	ja	zh-CN	zh-TW	ko	de	fr	es-ES	pt-BR	ru	context
+Timber	Timber	木材	木材	木材	목재	Holz	Bois	Madera	Madeira	Дерево	Material name. Used in a narrow inventory slot and in resource messages.
+Stone	Stone	石材	石材	石材	석재	Stein	Pierre	Piedra	Pedra	Камень	Material name. Used in a narrow inventory slot and in resource messages.
+Play	Play	プレイ	游玩	遊玩	플레이	Spielen	Jouer	Jugar	Jogar	Игра	Short state in the window title during play or replay.
+Paused	Paused	一時停止	已暂停	已暫停	일시 정지	Pause	En pause	En pausa	Em pausa	Пауза	Short state in the window title during play or replay.
+Replay	Replay	リプレイ	回放	重播	다시 보기	Wiedergabe	Rediffusion	Repetición	Replay	Повтор	Short state in the window title during play or replay.
+Settings	Settings	設定	设置	設定	설정	Optionen	Options	Ajustes	Opções	Настройки	Action next to the current keyboard or controller binding.
+Player	Player	プレイヤー	玩家	玩家	플레이어	Spieler	Joueur	Jugador	Jogador	Игрок	Switch the controlled player. Short key legend.
+Step	Step	コマ送り	单步	逐格	한 프레임	Schritt	Pas à pas	Avanzar	Avançar	Шаг	Advance by a replay step. Short key legend.
+Time	Tick {tick}	時刻 {tick}	时刻 {tick}	時刻 {tick}	틱 {tick}	Tick {tick}	Tick {tick}	Ciclo {tick}	Ciclo {tick}	Такт {tick}	Simulation tick, not wall-clock time. Keep the number.
+Continue	Resume	再開	继续	繼續	재개	Fortsetzen	Reprendre	Continuar	Continuar	Продолжить	Action next to the current keyboard or controller binding.
+Eat	Eat	食べる	进食	進食	먹기	Essen	Manger	Comer	Comer	Есть	Action next to the current keyboard or controller binding.
+View	View	視点	视角	視角	시점	Ansicht	Vue	Vista	Visão	Вид	Action next to the current keyboard or controller binding.
+Pause	Pause	一時停止	暂停	暫停	일시 정지	Pause	Pause	Pausa	Pausar	Пауза	Action next to the current keyboard or controller binding.
+Prompt	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	{key}  {action:msg}	Keep the physical control label verbatim. Separate it from the action.

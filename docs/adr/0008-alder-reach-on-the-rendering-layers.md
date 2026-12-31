@@ -33,10 +33,10 @@ and the [game client](0006-one-crate-to-start-a-game.md)?
 
 Option 2.
 
-- The [renderer](../../viewer/alder-reach/src/client/gpu.rs) belongs to the
+- The [renderer](../../viewer/player/src/gpu.rs) belongs to the
   game: its shaders, materials, lamp, sun shadow and compute skinning. The engine
   has no scene and no materials.
-- [One plan](../../viewer/alder-reach/src/client/gpu/plan.rs) names the passes
+- [One plan](../../viewer/player/src/gpu/plan.rs) names the passes
   of a frame. The layers place barriers and transient images. The game keeps
   what outlives a frame, such as the cached shadow of the lamp.
 - `run`, `Client::frame` and `Screen` replace the window, the pacing and the
@@ -59,13 +59,14 @@ format, its light and its limits. Option 3 is what we had.
 - Good, because the game takes about half of the memory, and the lockfiles name
   142 external packages and not 239.
 - Bad, because a second game with the same look has to copy the renderer. Find
-  the common parts when there is one.
+  the common parts when there is one. [ADR 0009](0009-share-the-player-between-two-games.md)
+  did, and the renderer moved out of the village.
 - Bad, because the drivers alone keep compiled pipelines between two starts. The
   time of a first start with a new driver was not measured.
 - Bad, because the picture tests of the stage on WARP went with it, for example
   for single faces of the lamp shadow. One test now compares a renderer that has
   drawn other scenes with a new one, and the album of Hearthstead is verified.
-- Emberford has no window yet. It starts on these layers.
+- Emberford had no window at this point. It got one with ADR 0009.
 
 ### Confirmation
 

@@ -2,14 +2,20 @@ use super::*;
 use crate::online::Link;
 use taktvale_action::camp::store::session::{Outcome, Role};
 
-pub(super) fn join(addr: &str, seat: &str, smoke: bool) -> Result<()> {
+pub(super) fn join(look: Look, addr: &str, seat: &str, smoke: bool) -> Result<()> {
     let (link, camp, count) = Link::start(addr, Role::parse(seat)?)?;
-    let mut g = Village::new(camp, count);
+    let mut g = Village::new(camp, count, look);
     g.attach(link);
     launch(g, smoke, None)
 }
 
-pub(super) fn host(addr: &str, path: &str, source: Option<&[String]>, smoke: bool) -> Result<()> {
+pub(super) fn host(
+    look: Look,
+    addr: &str,
+    path: &str,
+    source: Option<&[String]>,
+    smoke: bool,
+) -> Result<()> {
     let endpoint = store::session::endpoint(addr)?;
     let path = Path::new(path);
     let store = if let Some(args) = source {
@@ -27,7 +33,7 @@ pub(super) fn host(addr: &str, path: &str, source: Option<&[String]>, smoke: boo
             serde_json::json!({"listening":listening,"cursor":count,"clock":"live","builder":1})
         );
         std::io::stdout().flush()?;
-        let mut g = Village::new(camp, count);
+        let mut g = Village::new(camp, count, look);
         g.attach(link);
         launch(g, smoke, None)
     })

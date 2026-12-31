@@ -1,6 +1,6 @@
 # Player settings on Windows
 
-[Alder Reach](alder-player.md) has a settings panel. In a visible session press **F4**, **Menu** on Xbox
+[Alder Reach](alder-player.md) and [Emberford](emberford-player.md) have the same settings panel. In a visible session press **F4**, **Menu** on Xbox
 or **Options** on DualSense. Use **Tab** or a shoulder button to switch
 between Controls and Preferences. You can also click a tab.
 
@@ -211,9 +211,9 @@ match that hint. Windows regional and script variants are resolved separately.
 | Portuguese (Brazil) | pt-BR | brazilian |
 | Russian | ru | russian |
 
-Each [menu entry](../viewer/alder-reach/src/player_services/strings.rs) has a fixed
+Each [menu entry](../viewer/player/src/menu/strings.rs) has a fixed
 column per language. The action count uses the generated `ActionCount`
-message in the [shared catalog](../viewer/alder-reach/src/player_services/common.tsv)
+message in the [phrases of the menu](../viewer/player/src/menu/phrases.tsv)
 and each language's integer
 [plural rules](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
 The same selection applies to [gameplay and HUD messages](game-localization.md)
@@ -258,7 +258,7 @@ power-loss guarantee or protect against a hostile local writer.
 
 ## What reaches the game
 
-The [shared menu](../viewer/alder-reach/src/player_services.rs) translates inputs before
+The [shared menu](../viewer/player/src/menu.rs) translates inputs before
 the existing input handlers run. The game lists its own actions and draws
 the shared overlay in place of the regular HUD while settings are open. A replay records the resulting commands.
 Changing a key, the volume or the presence of an audio endpoint leaves the

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{game_text::stroke_line, hud::Hud};
+use crate::hud::{self, Hud};
 
 const GOLDEN: u32 = 0xffd585;
 const TEXT: u32 = 0xfff7df;
@@ -27,63 +27,24 @@ impl From<M<'static>> for Notice {
 #[derive(Clone, Copy)]
 struct Words<'a> {
     game: &'a Village,
-    scale: [f32; 2],
+    text: hud::Words<'a>,
 }
 
 impl Words<'_> {
     fn key(self, token: &'static str) -> &'static str {
-        self.game.menu.legend().key(token)
+        self.game.desk.menu.legend().key(token)
     }
 
     fn action(self, token: &'static str, action: &'static M<'static>) -> M<'static> {
         M::prompt(self.key(token), action)
     }
 
-    fn on_pad(self) -> bool {
-        self.game.menu.legend().is_gamepad()
-    }
-
     fn put(self, hud: &mut Hud, bounds: [f32; 4], word: M<'_>, colour: u32) {
-        self.row(hud, bounds, &[word], colour, false);
+        self.text.put(hud, bounds, word, colour)
     }
 
-    fn row(
-        self,
-        hud: &mut Hud,
-        [x, y, w, h]: [f32; 4],
-        row: &[M<'_>],
-        colour: u32,
-        centered: bool,
-    ) {
-        let [dx, dy] = self.scale;
-        let density = dx.min(dy);
-        if let Some(ink) = self.game.menu.ink(row, w * dx / density, h * 1.35, density) {
-            let left = x * dx / density
-                + if centered {
-                    (w * dx / density - ink.width()) * 0.5
-                } else {
-                    0.
-                };
-            ink.paint([left, (y + h * 0.5) * dy / density], |[x, y, w, h], a| {
-                hud.rect(
-                    x * density / dx,
-                    y * density / dy,
-                    w * density / dx,
-                    h * density / dy,
-                    colour,
-                    a,
-                )
-            });
-            return;
-        }
-        let label = stroke_line(row);
-        let height = h.min(w / label.chars().count().max(1) as f32);
-        let x = if centered {
-            x + (w - label.chars().count() as f32 * height) * 0.5
-        } else {
-            x
-        };
-        hud.text(x, y + (h - height) * 0.5, height / 6., &label, colour);
+    fn row(self, hud: &mut Hud, bounds: [f32; 4], row: &[M<'_>], colour: u32, centered: bool) {
+        self.text.row(hud, bounds, row, colour, centered)
     }
 
     fn notice(self, message: Notice, show: impl FnOnce(M<'_>)) {
@@ -323,7 +284,7 @@ fn recipes(ui: &mut Hud, words: Words<'_>) {
         )
     };
     let (move_keys, camera) = {
-        let keys = g.menu.legend();
+        let keys = g.desk.menu.legend();
         let zoom = keys.choose("", "LT+LB/RB", "L2+L1/R1");
         (
             keys.text("WASD"),
@@ -390,7 +351,7 @@ fn recipes(ui: &mut Hud, words: Words<'_>) {
         words.action("F5", &M::Lighting),
         words.action("F6", &M::Fill),
     ];
-    if g.menu.legend().is_gamepad() {
+    if g.desk.menu.legend().is_gamepad() {
         guide(4, &[words.action("F4", &M::SettingsAndExit)]);
         return;
     }
@@ -431,36 +392,10 @@ fn contest(ui: &mut Hud, words: Words<'_>, race: store::session::Race) {
     }
 }
 
-fn prompts(ui: &mut Hud, words: Words<'_>, items: &[(&'static str, M<'_>)]) {
-    let mut x = 1247.;
-    let n = items.len() as f32;
-    let left = if words.game.racing() { 420. } else { 555. };
-    let gap = 14.;
-    let width = (x - left - (n - 1.) * gap) / n;
-    for &(token, name) in items.iter().rev() {
-        let key = words.key(token);
-        let cap = (key.chars().count() as f32 * 8. + 17.).min(width * 0.52);
-        x -= width;
-        ui.rect(x, 653., cap, 24., 0xfff7dc, 0.92);
-        words.row(
-            ui,
-            [x + 5., 659., cap - 10., 12.],
-            &[M::Literal(key)],
-            INK,
-            true,
-        );
-        words.put(ui, [x + cap + 7., 659., width - cap - 7., 12.], name, TEXT);
-        x -= gap;
-    }
-}
-
-pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
+pub fn draw(g: &Village, lens: Lens, size: [u32; 2]) -> Hud {
     let words = Words {
         game: g,
-        scale: [
-            _size[0].max(1) as f32 / 1280.,
-            _size[1].max(1) as f32 / 720.,
-        ],
+        text: hud::Words::new(&g.desk.menu, size),
     };
     let mut ui = Hud::default();
     let p = g.player();
@@ -492,7 +427,7 @@ pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
     } else if g.full {
         M::Full
     } else if g.connected() {
-        if g.paused {
+        if g.desk.paused {
             M::Local
         } else if g.watching() {
             M::Watch
@@ -503,7 +438,7 @@ pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
         }
     } else if g.busy() {
         M::Saving
-    } else if g.paused {
+    } else if g.desk.paused {
         M::Paused
     } else if g.script.is_some() {
         M::Replay
@@ -596,16 +531,17 @@ pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
     let view = ("C", M::View);
     let target = ("Q", M::Target);
     let gather = ("E", M::Gather);
-    if g.watching() && !g.paused {
+    let left = if g.racing() { 420. } else { 555. };
+    let prompts =
+        |ui: &mut Hud, items: &[(&'static str, M<'_>)]| words.text.prompts(ui, left, items);
+    if g.watching() && !g.desk.paused {
         prompts(
             &mut ui,
-            words,
             &[("1-4", M::Follow), view, ("F1", M::Literal("HUD")), help],
         );
     } else if g.script.is_some() {
         prompts(
             &mut ui,
-            words,
             &[
                 ("P", M::Play),
                 (".", M::Step),
@@ -614,30 +550,28 @@ pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
                 help,
             ],
         );
-    } else if g.paused {
+    } else if g.desk.paused {
         if g.full {
-            prompts(&mut ui, words, &[("ESC", M::SaveReplay)]);
+            prompts(&mut ui, &[("ESC", M::SaveReplay)]);
         } else {
-            prompts(&mut ui, words, &[("P", M::Continue), help]);
+            prompts(&mut ui, &[("P", M::Continue), help]);
         }
     } else if locked {
-        if !words.on_pad() {
+        if !words.text.on_pad() {
             prompts(
                 &mut ui,
-                words,
                 &[view, help, ("F4", M::Settings), ("ESC", M::Exit)],
             );
         } else {
-            prompts(&mut ui, words, &[view, help, ("F4", M::SettingsAndExit)]);
+            prompts(&mut ui, &[view, help, ("F4", M::SettingsAndExit)]);
         }
     } else if g.racing() {
         prompts(
             &mut ui,
-            words,
             &[target, gather, ("B", M::Board), ("X", M::Axe), help],
         );
     } else {
-        prompts(&mut ui, words, &[target, gather, ("TAB", M::Item), help]);
+        prompts(&mut ui, &[target, gather, ("TAB", M::Item), help]);
     }
     let mut show = |text: M<'_>| {
         ui.rect(314., 566., 652., 36., INK, 0.88);
@@ -648,7 +582,7 @@ pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
     } else if !locked {
         if let Some(message) = g.message.filter(|_| g.ttl > 0) {
             words.notice(message, show);
-        } else if g.paused && g.connected() {
+        } else if g.desk.paused && g.connected() {
             show(M::HostRunning);
         } else if g.watching() {
             show(M::Watching {
@@ -664,7 +598,7 @@ pub fn draw(g: &Village, lens: Lens, _size: [u32; 2]) -> Hud {
                 current: &g.count.to_string(),
                 total: &s.inputs.len().to_string(),
             });
-        } else if g.paused {
+        } else if g.desk.paused {
             show(M::Begin {
                 key: words.key("P"),
             });
