@@ -63,7 +63,7 @@ impl Book {
         let mut pages = Vec::new();
         for (turn, &(speaker, message)) in turns.iter().enumerate() {
             let text = message.text(language.tag());
-            let layout = paginate(&text, width, rows, |s| match &font {
+            let layout = paginate(&text, language.tag(), width, rows, |s| match &font {
                 Some(f) => Some(f.measure(s)?[0]),
                 None => Some((s.chars().count() as f32 * 16. / scale).ceil() as u32),
             })
@@ -76,8 +76,8 @@ impl Book {
                     if line.text.len() > 1024 {
                         return None;
                     }
-                    offset += line.text.chars().filter(|c| !c.is_whitespace()).count();
-                    lines.push(line.text.to_owned());
+                    offset += line.letters();
+                    lines.push(line.text.into_owned());
                 }
                 pages.push(Page {
                     start,
@@ -177,6 +177,26 @@ impl Reader {
         let book = Ref::filter_map(self.book.borrow(), Option::as_ref).ok()?;
         let index = book.index(position);
         Some((book, index))
+    }
+}
+
+#[test]
+fn added_hyphens_do_not_move_the_reading_position() {
+    struct Word;
+    impl Phrase for Word {
+        fn text(&self, _: &str) -> std::borrow::Cow<'_, str> {
+            "a".repeat(2000).into()
+        }
+    }
+    const TURNS: Dialogue = &[(&super::Message::FieldNotes, &Word)];
+    let (language, title) = (Language::English, TURNS[0].0);
+    let key = (language, 22, WIDTH as u32);
+    let book = Book::build(key, title, TURNS, language, true).unwrap();
+    assert!(book.pages.len() > 2);
+    for pages in book.pages.windows(2) {
+        let letters: usize = pages[0].lines.iter().map(|l| l.matches('a').count()).sum();
+        assert!(pages[0].lines[0].ends_with('-'));
+        assert_eq!(pages[1].start.offset - pages[0].start.offset, letters);
     }
 }
 

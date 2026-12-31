@@ -504,3 +504,237 @@ fn a_product_needs_the_same_languages_in_every_catalog() {
         );
     }
 }
+
+#[test]
+fn a_complete_catalog_keeps_its_generated_code() {
+    let catalog = "id\ten\tja\nWood\tWood\t木材\nStock\t{item:msg}: {count}\t{count}個の{item:msg}\nBoats\t{n, plural, =0 {none} one {# boat} other {# boats}}\t{n, plural, =0 {なし} other {船#隻}}\nWay\t{d, decimal, one {# mile} other {# miles}} {p, ordinal, one {#st} two {#nd} few {#rd} other {#th}}\t{p, ordinal, other {#番}}{d, decimal, other {#里}}\n";
+    let arms = r#"
+Self::Wood => std::borrow::Cow::Borrowed(["Wood", "木材"][column]),
+Self::Stock {r#count: arg_count,r#item: arg_item,} => {
+let arg_item = arg_item.render_at(column);
+let values: &[&str] = &["",arg_count,&arg_item,];
+let rows: &[&[(&str, usize)]] = &[
+&[("", 2),(": ", 1),],
+&[("", 1),("個の", 2),],
+];
+join(rows[column], values).into()
+},
+Self::Boats {r#n: arg_n,} => {
+let mut out = String::new();
+match column {
+0 => {
+let chosen = match arg_n { 0 => "=0", _ => cardinal(Self::LANGUAGES[column], arg_n) }; match chosen {
+"=0" => {
+out.push_str("none");
+},
+"one" => {
+out.push_str(&arg_n.to_string());
+out.push_str(" boat");
+},
+_ => {
+out.push_str(&arg_n.to_string());
+out.push_str(" boats");
+}
+}
+},
+1 => {
+let chosen = match arg_n { 0 => "=0", _ => cardinal(Self::LANGUAGES[column], arg_n) }; match chosen {
+"=0" => {
+out.push_str("なし");
+},
+_ => {
+out.push('船');
+out.push_str(&arg_n.to_string());
+out.push('隻');
+}
+}
+},
+_ => unreachable!(),
+}
+out.into()
+},
+Self::Way {r#d: arg_d,r#p: arg_p,} => {
+let mut out = String::new();
+match column {
+0 => {
+match arg_d.category(Self::LANGUAGES[column]) {
+"one" => {
+arg_d.write_to(&mut out, Self::LANGUAGES[column]);
+out.push_str(" mile");
+},
+_ => {
+arg_d.write_to(&mut out, Self::LANGUAGES[column]);
+out.push_str(" miles");
+}
+}
+out.push(' ');
+match ordinal(Self::LANGUAGES[column], arg_p) {
+"one" => {
+out.push_str(&arg_p.to_string());
+out.push_str("st");
+},
+"two" => {
+out.push_str(&arg_p.to_string());
+out.push_str("nd");
+},
+"few" => {
+out.push_str(&arg_p.to_string());
+out.push_str("rd");
+},
+_ => {
+out.push_str(&arg_p.to_string());
+out.push_str("th");
+}
+}
+},
+1 => {
+out.push_str(&arg_p.to_string());
+out.push('番');
+arg_d.write_to(&mut out, Self::LANGUAGES[column]);
+out.push('里');
+},
+_ => unreachable!(),
+}
+out.into()
+},
+"#;
+    let module = compile(&[("game", catalog)]).unwrap();
+    assert!(module.contains(arms.trim_start()), "{module}");
+    assert_eq!(
+        compile_draft(&[("game", catalog)]).unwrap(),
+        (module, vec![])
+    );
+}
+
+#[test]
+fn an_empty_cell_in_a_draft_takes_english_text_with_english_numbers() {
+    let draft = "id\ten\tja\tru\nWood\tWood\t木材\t\nKeys\t{item:msg}: {n, plural, one {# key} other {# keys}}\t{item:msg}の鍵{n, plural, other {#本}}\t \nWay\t{d, decimal, one {# mile} other {# miles}}{p, ordinal, one {#st} two {#nd} few {#rd} other {#th}}\t\t\n";
+    let (module, missing) = compile_draft(&[("game", draft)]).unwrap();
+    let listed: Vec<_> = missing
+        .iter()
+        .map(|(id, tag)| (id.as_str(), *tag))
+        .collect();
+    assert_eq!(
+        listed,
+        [("Wood", "ru"), ("Keys", "ru"), ("Way", "ja"), ("Way", "ru")]
+    );
+    for (code, count) in [
+        (r#"["Wood", "木材", "Wood"][column]"#, 1),
+        ("arg_item.render_at(column)", 1),
+        ("match cardinal(Self::LANGUAGES[column], arg_n)", 1),
+        ("match cardinal(Self::LANGUAGES[0], arg_n)", 1),
+        ("match arg_d.category(Self::LANGUAGES[0])", 2),
+        ("arg_d.write_to(&mut out, Self::LANGUAGES[0])", 4),
+        ("match ordinal(Self::LANGUAGES[0], arg_p)", 2),
+    ] {
+        assert_eq!(module.matches(code).count(), count, "{code}");
+    }
+    let strict = compile(&[("game", draft)]).unwrap_err();
+    assert!(strict.starts_with("game:2: Wood ru"), "{strict}");
+    for (text, broken) in [("木材", "{"), ("\tWood\t", "\t\t"), ("{#本}", "{}")] {
+        assert!(compile_draft(&[("game", &draft.replacen(text, broken, 1))]).is_err());
+    }
+}
+
+#[test]
+fn characters_come_from_every_branch_and_from_printed_numbers() {
+    let catalog = "dialogue\ten\tja\tde\nWay\t{n, decimal, =0.0 {Here} one {# mile} other {# miles}}{@br}{who}\t{n, decimal, =0.0 {ここ} other {#里}}{@br}{who}\t{n, decimal, =0.0 {Da} one {# km} other {ü\u{ad}ber # km}}{@br}{who}\nKeys\t{n, plural, one {a key} other {keys}}\t{n, plural, other {鍵}}\t{n, plural, one {Amt} other {Ämter}}\n";
+    let list = |tag| characters(&[("game", catalog)], tag).map(String::from_iter);
+    assert_eq!(list("ja").unwrap(), "-.0123456789こ里鍵");
+    assert_eq!(list("de").unwrap(), " ,-0123456789ADabekmrtÄü");
+    let words = "id\ten\nKeys\t{n, plural, one {key} other {keys}}\n";
+    assert_eq!(
+        characters(&[("game", words)], "en").map(String::from_iter),
+        Ok("eksy".into())
+    );
+    let error = list("fr").unwrap_err();
+    assert_eq!(error, "game has no language fr. Use en, ja, de");
+}
+
+#[test]
+fn remarks_name_slips_and_leave_sound_text_alone() {
+    for (tag, slip, sound) in [
+        ("de", "scho\u{308}n", "schön"),
+        ("ko", "\u{1112}\u{1161}\u{11ab}", "한"),
+        ("ja", "か\u{3099}", "が"),
+        ("en", "{n} %", "{n}% of the % signs"),
+        (
+            "ru",
+            "{n, plural, other {# %}}",
+            "{n, plural, other {#\u{a0}%}}",
+        ),
+        ("fr", "50 %", "50\u{202f}%"),
+        ("fr", "50  %", "50% {@br} % off"),
+        ("fr", "Course : {n}", "Course\u{202f}: {n}"),
+        ("fr", "« Oui\u{a0}»", "«\u{a0}Oui\u{a0}»"),
+        ("ru", "HUDпанель", "HUD-панель {item:msg}"),
+        ("ru", "пáпа", "папа"),
+        ("zh-CN", "木の斧", "木斧"),
+        ("ko", "ドア", "문"),
+    ] {
+        assert_eq!(remarks(slip, tag).len(), 1, "{slip}");
+        assert!(remarks(sound, tag).is_empty(), "{sound}");
+    }
+    assert!(remarks("Ready ? ドア 50 ", "ja").is_empty());
+}
+
+#[test]
+fn a_stand_in_keeps_fields_breaks_and_exact_cases() {
+    for (tag, source, text) in [
+        (
+            "ru",
+            "{n, plural, =0 {None} one {# key} other {# keys ##}}.{@page}Bye {item:msg}",
+            "[{n, plural, =0 {Noneжщ} one {# keysы ##} few {# keysюфя ##} many {# keysжщ ##} other {# keysыю ##}}.{@page}Byeфя {item:msg}]",
+        ),
+        (
+            "de",
+            "{who, select, male {He said ##} other {They}} #1{@p}Go{@br}{name}",
+            "[{who, select, male {Heä saidöü ##} other {Theyßä}} #1{@p}Goöü{@br}{name}]",
+        ),
+    ] {
+        let source = parse(source, Some("en"), true).unwrap();
+        assert_eq!(source.pseudo(tag), text);
+    }
+}
+
+#[test]
+fn shipped_tables_have_no_slips_and_take_stand_ins_for_every_language() {
+    for table in [
+        include_str!("../../viewer/player/src/words.tsv"),
+        include_str!("../../viewer/player/src/menu/phrases.tsv"),
+        include_str!("../../viewer/alder-reach/src/client/camp/strings.tsv"),
+        include_str!("../../viewer/alder-reach/src/client/camp/dialogue.tsv"),
+        include_str!("../../viewer/emberford/src/strings.tsv"),
+    ] {
+        for row in rows("table", table).unwrap() {
+            for (tag, cell) in LANGUAGES.into_iter().zip(row.text) {
+                assert!(remarks(cell, tag).is_empty(), "{} {tag}: {cell}", row.id);
+            }
+            let source = parse(row.text[0], Some("en"), row.dialogue).unwrap();
+            let args: std::collections::BTreeMap<_, _> = source
+                .fields()
+                .iter()
+                .map(|(key, kind)| {
+                    let value = match kind {
+                        Field::Text | Field::Message => Argument::Text(""),
+                        Field::Plural => Argument::Count(5),
+                        Field::Ordinal => Argument::Ordinal(5),
+                        Field::Decimal => Argument::Decimal("5".parse().unwrap()),
+                        Field::Gender => Argument::Gender("other"),
+                    };
+                    (*key, value)
+                })
+                .collect();
+            let before = source.preview("en", &args).unwrap().text;
+            for tag in LANGUAGES.into_iter().skip(1) {
+                let text = source.pseudo(tag);
+                let target = parse(&text, Some(tag), row.dialogue).unwrap();
+                assert_eq!(target.fields(), source.fields());
+                let after = target.preview(tag, &args).unwrap().text;
+                let tenths = |text: &str, parts: usize| text.chars().count() * parts;
+                let wide = matches!(tag, "ja" | "zh-CN" | "zh-TW" | "ko");
+                assert!(wide || tenths(&after, 10) >= tenths(&before, 13), "{after}");
+            }
+        }
+    }
+}

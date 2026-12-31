@@ -1,5 +1,11 @@
-use crate::{Decimal, Field, Pattern, parse, pattern::Part};
-use std::{collections::BTreeSet, env, fmt::Write, fs, path::PathBuf};
+use crate::{Decimal, Field, Pattern, decimal_separator, parse, pattern::Part};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    fmt::Write,
+    fs,
+    path::PathBuf,
+};
 
 pub const LANGUAGES: [&str; 10] = [
     "en", "ja", "zh-CN", "zh-TW", "ko", "de", "fr", "es-ES", "pt-BR", "ru",
@@ -24,9 +30,14 @@ pub fn build(paths: &[&str]) {
     fs::write(out.join("messages.rs"), module).expect("write game catalog");
 }
 
+/// The message ID and language of each empty cell.
+pub type Missing = Vec<(String, &'static str)>;
+
 #[derive(Default)]
 struct Compiler {
     languages: Vec<&'static str>,
+    draft: bool,
+    missing: Missing,
     ids: BTreeSet<String>,
     variants: String,
     arms: String,
@@ -138,24 +149,30 @@ impl Compiler {
         if !self.ids.insert(id.to_owned()) {
             return Err(format!("duplicate message {id}"));
         }
-        let mut patterns: Vec<Pattern<'_>> = Vec::new();
+        let mut patterns: Vec<(Pattern<'_>, &str)> = Vec::new();
         for (tag, cell) in LANGUAGES.into_iter().zip(row.text) {
             if !self.languages.contains(&tag) {
                 continue;
             }
+            let (cell, tag, column) = if self.draft && tag != "en" && cell.trim().is_empty() {
+                self.missing.push((id.to_owned(), tag));
+                (row.text[0], "en", "0")
+            } else {
+                (cell, tag, "column")
+            };
             let pattern =
                 parse(cell, Some(tag), row.dialogue).map_err(|e| format!("{id} {tag}: {e}"))?;
-            if let Some(first) = patterns.first()
+            if let Some((first, _)) = patterns.first()
                 && first.fields != pattern.fields
             {
                 return Err(format!("{id} {tag}: named fields differ from English"));
             }
-            patterns.push(pattern);
+            patterns.push((pattern, column));
         }
-        let fields = &patterns[0].fields;
+        let fields = &patterns[0].0.fields;
         if fields.is_empty() {
             writeln!(self.variants, "{id},").unwrap();
-            let labels: Vec<_> = patterns.iter().map(|p| p.literal()).collect();
+            let labels: Vec<_> = patterns.iter().map(|(p, _)| p.literal()).collect();
             writeln!(
                 self.arms,
                 "Self::{id} => std::borrow::Cow::Borrowed({labels:?}[column]),"
@@ -200,9 +217,9 @@ impl Compiler {
         if selectors {
             self.arms
                 .push_str("let mut out = String::new();\nmatch column {\n");
-            for (i, pattern) in patterns.iter().enumerate() {
+            for (i, (pattern, column)) in patterns.iter().enumerate() {
                 writeln!(self.arms, "{i} => {{").unwrap();
-                pattern.emit(&mut self.arms, fields);
+                pattern.emit(&mut self.arms, fields, column);
                 self.arms.push_str("},\n");
             }
             self.arms
@@ -216,7 +233,7 @@ impl Compiler {
             }
             self.arms
                 .push_str("];\nlet rows: &[&[(&str, usize)]] = &[\n");
-            for pattern in &patterns {
+            for (pattern, _) in &patterns {
                 self.arms.push_str("&[");
                 let mut prefix = String::new();
                 for part in &pattern.parts {
@@ -253,9 +270,32 @@ impl Pattern<'_> {
             .collect()
     }
 
+    fn characters(&self, fields: &BTreeMap<&str, Field>, tag: &str, found: &mut BTreeSet<char>) {
+        for part in &self.parts {
+            match part {
+                Part::Text(s) => {
+                    let shown = |c: &char| !c.is_control() && !crate::hidden(*c);
+                    found.extend(s.chars().filter(shown))
+                }
+                Part::Insert(_) => {}
+                Part::Count(k) => {
+                    found.extend('0'..='9');
+                    if fields[k] == Field::Decimal {
+                        found.extend(['-', decimal_separator(tag)]);
+                    }
+                }
+                Part::Choice(_, arms) => {
+                    for (_, arm) in arms {
+                        arm.characters(fields, tag, found);
+                    }
+                }
+            }
+        }
+    }
+
     // Compile alternatives to nested matches. Never expand a cross product
     // of independent selectors or interpret any author text as Rust.
-    fn emit(&self, code: &mut String, fields: &std::collections::BTreeMap<&str, Field>) {
+    fn emit(&self, code: &mut String, fields: &BTreeMap<&str, Field>, column: &str) {
         for part in &self.parts {
             match part {
                 Part::Text(s) if s.chars().count() == 1 => {
@@ -267,7 +307,11 @@ impl Pattern<'_> {
                     writeln!(code, "out.push_str({borrow}arg_{k});").unwrap();
                 }
                 Part::Count(k) if fields[k] == Field::Decimal => {
-                    writeln!(code, "arg_{k}.write_to(&mut out, Self::LANGUAGES[column]);").unwrap();
+                    writeln!(
+                        code,
+                        "arg_{k}.write_to(&mut out, Self::LANGUAGES[{column}]);"
+                    )
+                    .unwrap();
                 }
                 Part::Count(k) => writeln!(code, "out.push_str(&arg_{k}.to_string());").unwrap(),
                 Part::Choice(k, arms) => {
@@ -277,14 +321,14 @@ impl Pattern<'_> {
                         if gender {
                             writeln!(code, "let _ = arg_{k}.key();").unwrap();
                         }
-                        arms[0].1.emit(code, fields);
+                        arms[0].1.emit(code, fields, column);
                         continue;
                     }
                     let rule = match kind {
                         Field::Gender => format!("arg_{k}.key()"),
-                        Field::Plural => format!("cardinal(Self::LANGUAGES[column], arg_{k})"),
-                        Field::Ordinal => format!("ordinal(Self::LANGUAGES[column], arg_{k})"),
-                        Field::Decimal => format!("arg_{k}.category(Self::LANGUAGES[column])"),
+                        Field::Plural => format!("cardinal(Self::LANGUAGES[{column}], arg_{k})"),
+                        Field::Ordinal => format!("ordinal(Self::LANGUAGES[{column}], arg_{k})"),
+                        Field::Decimal => format!("arg_{k}.category(Self::LANGUAGES[{column}])"),
                         _ => unreachable!(),
                     };
                     let mut exact = String::new();
@@ -310,7 +354,7 @@ impl Pattern<'_> {
                     }
                     for (label, body) in arms.iter().filter(|(case, _)| *case != "other") {
                         writeln!(code, "{label:?} => {{").unwrap();
-                        body.emit(code, fields);
+                        body.emit(code, fields, column);
                         code.push_str("},\n");
                     }
                     code.push_str("_ => {\n");
@@ -318,7 +362,7 @@ impl Pattern<'_> {
                         .find(|(case, _)| *case == "other")
                         .unwrap()
                         .1
-                        .emit(code, fields);
+                        .emit(code, fields, column);
                     code.push_str("}\n}\n");
                 }
             }
@@ -329,9 +373,39 @@ impl Pattern<'_> {
 /// Generate a module with Message variants and a render(tag) method. Input
 /// ordering controls only the order of the generated definitions.
 pub fn compile(sources: &[(&str, &str)]) -> Result<String, String> {
+    generate(sources, false).map(|(module, _)| module)
+}
+
+/// Compile a catalog in translation. An empty cell shows the English text of
+/// its row and is reported. A malformed cell is still an error.
+pub fn compile_draft(sources: &[(&str, &str)]) -> Result<(String, Missing), String> {
+    generate(sources, true)
+}
+
+/// The characters a language prints from its own cells and number fields. Break
+/// controls such as a soft hyphen and text the game passes in are left out.
+pub fn characters(sources: &[(&str, &str)], tag: &str) -> Result<BTreeSet<char>, String> {
+    let mut found = BTreeSet::new();
+    for &(name, input) in sources {
+        let listed = languages(name, input)?;
+        let column = LANGUAGES
+            .iter()
+            .position(|t| *t == tag && listed.contains(t))
+            .ok_or_else(|| format!("{name} has no language {tag}. Use {}", listed.join(", ")))?;
+        for (i, row) in rows(name, input)?.into_iter().enumerate() {
+            let pattern = parse(row.text[column], Some(tag), row.dialogue)
+                .map_err(|e| format!("{name}:{}: {} {tag}: {e}", i + 2, row.id))?;
+            pattern.characters(&pattern.fields, tag, &mut found);
+        }
+    }
+    Ok(found)
+}
+
+fn generate(sources: &[(&str, &str)], draft: bool) -> Result<(String, Missing), String> {
     let &(first, input) = sources.first().ok_or("no game catalogs")?;
     let mut compiler = Compiler {
         languages: languages(first, input)?,
+        draft,
         ..Compiler::default()
     };
     for &(name, input) in sources {
@@ -349,6 +423,7 @@ pub fn compile(sources: &[(&str, &str)]) -> Result<String, String> {
     }
     let Compiler {
         languages,
+        missing,
         variants,
         arms,
         dynamic,
@@ -407,7 +482,7 @@ fn join(parts: &[(&str, usize)], values: &[&str]) -> String {
     } else {
         ""
     };
-    Ok(format!(
+    let module = format!(
         r#"
 #[derive(Debug, Clone, Copy)]
 pub enum Message<'a> {{
@@ -438,5 +513,6 @@ impl<'a> Message<'a> {{
 {join}
 "#,
         len = languages.len()
-    ))
+    );
+    Ok((module, missing))
 }

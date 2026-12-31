@@ -77,9 +77,74 @@ New messages can have empty target cells while translation is in
 progress. A partial update can report `written: true` and
 `complete: false`. Run `check` with the shared table and **all** tables
 for the product to detect missing translations, cross-table duplicates
-and tables that list different languages.
+and tables that list different languages. `missing` lists the IDs of all
+empty cells by language. The check fails while there are any.
 A rejected command exits with failure and reports a JSON error on stdout.
 Review the actual screen for fit and meaning after the automated checks.
+
+`check` also reports `warnings` with the ID and language of a likely slip.
+A warning never fails the check. Correct the text or keep it on purpose.
+
+| Languages | Warning |
+| --- | --- |
+| All | A combining mark or a single Hangul jamo in place of a composed letter |
+| All | An ordinary space between a number or field and `%` |
+| fr | An ordinary space before `;`, `:`, `!`, `?` or `»`, or after `«`. The tables here use U+202F |
+| ru | Latin and Cyrillic letters in one word |
+| zh-CN, zh-TW, ko | Japanese kana |
+
+### Start a language
+
+`add` inserts an empty column in header order and leaves all other cells
+as they are. All tables of a product list the same languages, so run it
+on each of them.
+
+```bash
+bash tools/check.sh localize add text.tsv de
+bash tools/check.sh localize export text.tsv de --pending > "$job"
+```
+
+A [draft build](#build-an-unfinished-catalog) runs before the column is full.
+
+### Test a layout before the translation
+
+`pseudo` prints a batch with stand-in text for every row in a listed
+language. Apply it to a scratch copy of the table only. It replaces
+finished translations too.
+
+```bash
+scratch=$(mktemp -d)
+cp text.tsv "$scratch"
+bash tools/check.sh localize pseudo "$scratch/text.tsv" de > "$job"
+bash tools/check.sh localize apply "$scratch/text.tsv" de "$job"
+```
+
+The stand-in is the English text, about a third longer, with letters of
+the target at the ends of words. Chinese, Japanese and Korean letters
+count twice for their width. Brackets around each message show where a
+text is cut off. Fields, authored breaks and exact cases stay. Each number
+case that the target requires repeats the English `other`. A row stays
+`null` if the longer text exceeds the byte limit, and `apply` then leaves
+the cell as it is.
+
+### List the characters of a language
+
+`characters` takes the language first and then all tables of the product.
+
+```bash
+bash tools/check.sh localize characters de viewer/player/src/words.tsv \
+    viewer/emberford/src/strings.tsv
+```
+
+It prints the characters as `text` and as `ranges`, such as
+`U+0020,U+0030-0039`, for a font subsetting tool. Where `#` prints a number,
+the list has the digits, and for a decimal the minus sign and the separator
+of the language. Break controls are left out. Every cell of the language
+needs a translation.
+The command does not know text that the game supplies, such as player
+names, key labels and numbers in a plain field. Add its characters, those of
+the English fallback and the hyphen that the layout prints at a cut word.
+The command reads no font.
 
 ## Preview dialogue before writing
 
@@ -143,11 +208,12 @@ Arguments are data and never expand new placeholders or break commands.
 
 Inspect `results[].text`, `choices` (the actual selected labels, including
 exact matches and defaults), `pages` (arrays of lines) and `emergency_wraps`.
-An emergency split keeps a long word visible. Review those words in the
-target language. The CLI estimates width in Unicode columns (1–512,
-default 48) and accepts 1–100 lines per page (default 5). Players measure
-the selected font at the current display size. Compare actual screenshots
-before approving fit. A successful preview cannot certify meaning.
+An emergency split keeps a long word visible and adds a hyphen between
+two letters. Review those words in the target language. The CLI estimates
+width in Unicode columns (1–512, default 48) and accepts 1–100 lines per
+page (default 5). Players measure the selected font at the current display
+size. Compare actual screenshots before approving fit. A successful
+preview cannot certify meaning.
 
 A brief for a coding agent can be as simple as this.
 
@@ -223,6 +289,40 @@ fn main() {
 }
 ```
 
+### Build an unfinished catalog
+
+`build` and `compile` reject an empty cell. Keep them for a release.
+`compile_draft` lets a debug build run while a language is in translation.
+
+```rust
+use std::{env, fs, path::Path};
+use taktvale_localization::{compile, compile_draft};
+
+fn main() {
+    println!("cargo:rerun-if-changed=text.tsv");
+    let text = fs::read_to_string("text.tsv").unwrap();
+    let sources = [("text.tsv", text.as_str())];
+    let module = if env::var("PROFILE").unwrap() == "release" {
+        compile(&sources).unwrap()
+    } else {
+        let (module, missing) = compile_draft(&sources).unwrap();
+        if !missing.is_empty() {
+            println!("cargo:warning=Missing translations: {}", missing.len());
+        }
+        module
+    };
+    let out = env::var("OUT_DIR").unwrap();
+    fs::write(Path::new(&out).join("messages.rs"), module).unwrap();
+}
+```
+
+An empty cell shows the English text of its row with English number rules.
+A message inserted with `:msg` still appears in the player's language.
+`missing` holds the ID and language of each empty cell. An empty English cell
+and a malformed cell are still errors.
+
+### What the player contains
+
 The compiler uses only the Rust standard library. The player embeds its
 own messages. No TSV, locale parser or translation service is needed at
 runtime. A missing variant or a mismatched field at a call site fails the
@@ -232,7 +332,8 @@ values without interpreting braces in the values.
 ## Author a message
 
 - Use unique IDs starting with an uppercase ASCII letter, then letters
-  or digits. Keep the cells in header order. Every cell must have text.
+  or digits. Keep the cells in header order. Every cell must have text,
+  except in a [draft build](#build-an-unfinished-catalog).
   The compiler reports the source and row for malformed entries.
 - Write a [complete message](https://www.w3.org/International/articles/composite-messages/).
   Use `{count}` for a supplied string and `{item:msg}` for another
@@ -304,6 +405,17 @@ Nest up to four selectors. All alternatives under one selector must
 supply the same named arguments with the same types. Each execution
 path uses a field once. Independent selectors compile to adjacent
 matches, so adding one does not multiply all the other alternatives.
+A sentence learns nothing about a noun that `{item:msg}` inserts. It does
+not know its gender, its case or the final consonant of a Korean word.
+Phrase the sentence so that nothing agrees with the name. A colon does this
+in all ten languages, as in `An P{player} geben: {item:msg}`. A noun of
+your own can also carry the ending, as in `Der Gegner „{foe:msg}“ ist
+besiegt.` In Korean, avoid a particle with two forms, such as 은/는 or 이/가,
+right after the name. Write one message with a full sentence for each name
+if there are few names and the line must read naturally. The game then picks
+the message. Do not use `select` for the gender of a noun. It differs between
+translations, and the game passes one value for all of them.
+
 The subset takes inspiration from [ICU messages](https://unicode-org.github.io/icu/userguide/format_parse/messages/)
 and [Fluent selectors](https://projectfluent.org/fluent/guide/selectors.html).
 It uses its own format. Grammatical case inference and general ICU or
@@ -425,8 +537,9 @@ for an authored page break. Consecutive empty lines collapse to a
 single gap. No blank row carries across a page boundary. The layout
 keeps a short paragraph together when it fits on a fresh page. Where
 space permits, it avoids leaving a single line across a page turn. For
-a very short final line, it tries a legal break nearer the midpoint of
-the last two lines and measures both before moving any text.
+a very short final line, it tries the break nearest the midpoint of the
+last two lines, at a phrase if there is one. It measures both lines
+before moving any text.
 
 Enable the separate runtime feature in the consumer. Keep the original
 build dependency for catalog generation.
@@ -436,13 +549,16 @@ build dependency for catalog generation.
 taktvale-localization = { path = "../localization", default-features = false, features = ["layout"] }
 ```
 
-`taktvale_localization::layout::paginate(&text, width, rows, measure)`
-borrows each visible slice. Pass a closure returning the advance of a
-whole line including any padding in the same units as `width`, or
-`None` for missing metrics. Inspect `text`, `width` and `emergency`
-on each line of each page. Bound formatted passages to 65,536 bytes.
-An unsupported input, invalid size, missing measurement or indivisible
-cluster wider than the line returns an error. The [reader](../viewer/player/src/menu/reader.rs)
+`taktvale_localization::layout::paginate(&text, language, width, rows, measure)`
+takes the language as a tag of the catalog header, such as `ja` or
+`pt-BR`. Pass a closure returning the advance of a whole line including
+any padding in the same units as `width`, or `None` for missing metrics.
+Each line of each page has the `text` to draw, the `source` it covers,
+its `width` and `emergency`. The text borrows the source unless a
+character is added or left out. Take reading positions from `source`.
+Bound formatted passages to 65,536 bytes. An unsupported input, invalid
+size, missing measurement or a grapheme cluster wider than the line
+returns an error. The [reader](../viewer/player/src/menu/reader.rs)
 keeps speakers separate, reflows on resize and reuses its current book
 and cached page geometry. A game supplies its own text and
 parameters through `Menu::with_dialogue`.
@@ -453,9 +569,36 @@ filtered at [extended grapheme boundaries](https://www.unicode.org/reports/tr29/
 from [unicode-segmentation](https://docs.rs/unicode-segmentation/1.14.0/unicode_segmentation/trait.UnicodeSegmentation.html).
 A space-only splitter misses East Asian opportunities. The emergency
 path also keeps nonbreaking spaces, opening brackets, closing punctuation
-and small kana with their neighbours. This is a horizontal subset of
+and small kana with their neighbours. Only a column too narrow for such a
+group splits it, between two clusters. This is a horizontal subset of
 [Japanese layout practice](https://www.w3.org/TR/jlreq/). Check unusually
 long runs, punctuation and proper names with a reader of the language.
+
+Unicode allows a break between any two Hangul syllables and most kana.
+The language decides which of these breaks comes first.
+
+- `ko` ends a line after a space. It breaks between syllables only when
+  no space fits.
+- `ja` ends a line after a space, a closing bracket or quote, a comma, a
+  full stop, `！`, `？` or `…`, or where hiragana end and another script
+  begins. `お` and `ご` do not end one, since they often belong to the next
+  word. If that leaves the line less than a third full, it takes the last
+  Unicode opportunity.
+- Every other tag takes the last Unicode opportunity.
+
+The tables follow Unicode 15. The breaker adds three rules for East Asian
+text. `～` never starts a line, and `·` never does after an East Asian
+character. A line can end before an opening curly quote and after a
+closing one when both neighbours are East Asian. Unicode 16 has that rule
+as LB19a.
+
+Soft hyphens, zero-width spaces and word joiners (U+00AD, U+200B and
+U+2060) never reach `text`. A line that breaks between two letters of an
+alphabetic script ends with `-`, at a soft hyphen and in an emergency. The
+hyphen counts in the width. There is none between East Asian characters or
+beside a digit, a space or another hyphen, or in a column too narrow for it.
+`Line::letters` counts what a player sees of the source. The sum over the
+lines before a page finds the same place again at another width.
 
 The Windows path uses [whole-string extents](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-gettextextentpoint32w)
 with the same GDI font and padding as the cached masks. Probes use a
