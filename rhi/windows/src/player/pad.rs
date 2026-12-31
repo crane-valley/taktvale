@@ -404,7 +404,7 @@ impl Seat {
             if self.current.is_some() {
                 for t in &mut self.tracks {
                     t.waits = t.state.moved();
-                    t.asked = None;
+                    (t.began, t.asked) = (None, None)
                 }
             }
             self.used = false;

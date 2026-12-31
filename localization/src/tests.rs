@@ -664,16 +664,18 @@ fn remarks_name_slips_and_leave_sound_text_alone() {
             "{n, plural, other {#\u{a0}%}}",
         ),
         ("fr", "50 %", "50\u{202f}%"),
+        ("fr", "50  %", "50% "),
         ("fr", "Course : {n}", "Course\u{202f}: {n}"),
         ("fr", "« Oui\u{a0}»", "«\u{a0}Oui\u{a0}»"),
         ("ru", "HUDпанель", "HUD-панель {item:msg}"),
+        ("ru", "пáпа", "папа"),
         ("zh-CN", "木の斧", "木斧"),
         ("ko", "ドア", "문"),
     ] {
         assert_eq!(remarks(slip, tag).len(), 1, "{slip}");
         assert!(remarks(sound, tag).is_empty(), "{sound}");
     }
-    assert!(remarks("Ready ? ドア", "ja").is_empty());
+    assert!(remarks("Ready ? ドア 50 ", "ja").is_empty());
 }
 
 #[test]
