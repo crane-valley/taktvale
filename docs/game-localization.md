@@ -578,7 +578,7 @@ The language decides which of these breaks comes first.
 - `ja` ends a line after a space, a closing bracket or quote, a comma, a
   full stop, `！`, `？` or `…`, or where hiragana end and another script
   begins. `お` and `ご` do not end one, since they often belong to the next
-  word. If that leaves the line less than half full, it takes the last
+  word. If that leaves the line less than a third full, it takes the last
   Unicode opportunity.
 - Every other tag takes the last Unicode opportunity.
 
