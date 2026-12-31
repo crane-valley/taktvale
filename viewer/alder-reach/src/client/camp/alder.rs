@@ -1,10 +1,15 @@
 use super::*;
-use crate::grove;
-use std::f32::consts::TAU;
+use crate::{gpu::Patch, grove};
+use std::{collections::BTreeMap, f32::consts::TAU};
 
 use super::places::height;
 pub(super) use super::places::on;
 pub use super::places::{hub, position};
+
+const PATCH: f32 = 16.;
+// `blown` in world.hlsl moves a plant by up to 0.16 m, and a banner further.
+const SWAY: f32 = 0.18;
+
 fn trail(x: f32, z: f32) -> f32 {
     let lane = (x + z * 0.32 + 1.45 * (z * 0.39).sin()).abs();
     let turn = (z - x * 0.43 + 2.51 * (x * 0.29).sin()).abs();
@@ -41,7 +46,6 @@ fn earth(m: &mut Mesh) {
             }
         }
     }
-    m.block(V(0., -4.68, 0.), V(480., 0.18, 480.), 0x258994, WATER);
 }
 
 fn walking_stones(m: &mut Mesh) {
@@ -172,14 +176,99 @@ fn wood(m: &mut Mesh, lean: bool) {
     }
 }
 
-pub fn build(lean: bool) -> Mesh {
-    let mut m = Mesh::default();
+fn scenery(m: &mut Mesh, lean: bool) {
+    earth(m);
+    walking_stones(m);
+    meadow(m, lean);
+    wood(m, lean);
+    super::mill::tower(m, hub());
+}
+
+fn backdrop(m: &mut Mesh, lean: bool) {
     m.sky();
-    earth(&mut m);
-    walking_stones(&mut m);
-    meadow(&mut m, lean);
-    crate::mountains(&mut m, V::default(), lean);
-    wood(&mut m, lean);
-    super::mill::tower(&mut m, hub());
-    m
+    m.block(V(0., -4.68, 0.), V(480., 0.18, 480.), 0x258994, WATER);
+    crate::mountains(m, V::default(), lean);
+}
+
+fn place(vertex: &[u8]) -> V {
+    let [x, y, z] = std::array::from_fn(|i| f32::from_ne_bytes(vertex.as_chunks::<4>().0[i]));
+    V(x, y, z)
+}
+
+fn patch(data: Vec<u8>) -> Patch {
+    let points = || data.as_chunks::<40>().0.iter().map(|v| place(v));
+    let (mut low, mut high) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for p in points() {
+        for (i, v) in p.array().into_iter().enumerate() {
+            (low[i], high[i]) = (low[i].min(v), high[i].max(v))
+        }
+    }
+    let [x, y, z] = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
+    let centre = V(x, y, z);
+    let reach = points().map(|p| (p - centre).length()).fold(0., f32::max);
+    Patch {
+        centre,
+        radius: reach + SWAY,
+        data,
+    }
+}
+
+fn patches(data: &[u8]) -> Vec<Patch> {
+    let mut cells = BTreeMap::<[i32; 2], Vec<u8>>::new();
+    for triangle in data.as_chunks::<120>().0 {
+        let [a, b, c] = [0, 40, 80].map(|i| place(&triangle[i..]));
+        let middle = (a + b + c) * (1. / 3.);
+        let cell = [middle.0, middle.2].map(|v| (v / PATCH).floor() as i32);
+        cells.entry(cell).or_default().extend_from_slice(triangle)
+    }
+    cells.into_values().map(patch).collect()
+}
+
+pub fn build(lean: bool) -> Land {
+    let (mut mesh, mut near) = (Mesh::default(), Mesh::default());
+    backdrop(&mut mesh, lean);
+    scenery(&mut near, lean);
+    mesh.lights.extend(near.lights);
+    Land {
+        mesh,
+        patches: patches(&near.data),
+        ..Land::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sorted<'a>(parts: impl Iterator<Item = &'a [u8]>) -> Vec<&'a [u8; 120]> {
+        let mut triangles: Vec<_> = parts.flat_map(|p| p.as_chunks::<120>().0).collect();
+        triangles.sort_unstable();
+        triangles
+    }
+
+    #[test]
+    fn the_patches_and_the_mesh_around_them_keep_every_triangle_and_lamp_once() {
+        let land = build(true);
+        let mut whole = Mesh::default();
+        backdrop(&mut whole, true);
+        scenery(&mut whole, true);
+        let patches = land.patches.iter().map(|p| &p.data[..]);
+        let split = sorted(patches.chain([&land.mesh.data[..]]));
+        assert!(split == sorted([&whole.data[..]].into_iter()));
+        assert_eq!(land.mesh.lights.len(), whole.lights.len());
+    }
+
+    #[test]
+    fn a_patch_and_the_sway_of_its_plants_stay_inside_its_sphere() {
+        let first_banner = 32.;
+        for patch in build(false).patches {
+            assert!(patch.radius < 2. * PATCH);
+            for v in patch.data.as_chunks::<40>().0 {
+                let [x, y, z, material] =
+                    [0, 4, 8, 36].map(|i| f32::from_ne_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]]));
+                assert!((V(x, y, z) - patch.centre).length() + SWAY <= patch.radius);
+                assert!(material < first_banner);
+            }
+        }
+    }
 }

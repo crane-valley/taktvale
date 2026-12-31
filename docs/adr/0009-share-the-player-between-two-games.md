@@ -42,8 +42,8 @@ Option 2, the crate `taktvale-player` in [`viewer/player`](../../viewer/player).
 - A game gives its resident `Land` once. A frame has a list of `Page`s and one
   mesh with the actors and the smoke, which is written anew. Each page has a
   bounding sphere, so the view, the sun and the lamp skip what they do not see.
-  Alder Reach keeps one land. Emberford makes the pages around its party as it
-  walks.
+  Alder Reach keeps one land, split into patches with spheres of their own.
+  Emberford makes the pages around its party as it walks.
 - Plants are instances of a few shapes, near and far, and not copies in a page.
 - Every game keeps its own words. The crate compiles the
   [phrases of the menu](../../viewer/player/src/menu/phrases.tsv), and each game

@@ -1,5 +1,6 @@
 use crate::{
     look::Look,
+    math::V,
     mesh::{self, Lamp},
     rig::Book,
     wind::Volume,
@@ -25,8 +26,8 @@ pub use easel::Easel;
 pub use frame::{Frame, Mode};
 use layout::{Caster, Extent, Named};
 use plan::{Course, Maps, Streams, course};
-use scene::{Held, Shapes, Still};
-pub use scene::{Land, Model, Page, Plant};
+use scene::{Ground, Held, Shapes, Still};
+pub use scene::{Land, Model, Page, Patch, Plant};
 
 include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
 
@@ -90,7 +91,7 @@ pub struct Gpu {
     book: Book,
     parts: Buffer,
     here: Buffer,
-    landscape: Vec<Vertices>,
+    landscape: Vec<Ground>,
     shapes: Shapes,
     pages: Vec<Held>,
     fixtures: Vec<Lamp>,
@@ -399,8 +400,14 @@ impl Gpu {
             ("parts", parts.0, parts.1, &book.bytes[..]),
             drawn("here", &here[..]),
         ];
-        let pages = land.mesh.data.chunks(PAGE);
-        kept.extend(pages.clone().map(|page| drawn("landscape", page)));
+        let patches = land.patches.iter().map(|p| (p.centre, p.radius, &p.data));
+        let grounds: Vec<_> = patches
+            .chain([(V::default(), f32::INFINITY, &land.mesh.data)])
+            .flat_map(|(centre, radius, data)| {
+                data.chunks(PAGE).map(move |bytes| (centre, radius, bytes))
+            })
+            .collect();
+        kept.extend(grounds.iter().map(|g| drawn("landscape", g.2)));
         if !shapes.is_empty() {
             kept.push(drawn("plants", &shapes))
         }
@@ -431,7 +438,15 @@ impl Gpu {
             book,
             parts: made[0],
             here: made[1],
-            landscape: made[2..].iter().copied().zip(pages.map(vertices)).collect(),
+            landscape: grounds
+                .iter()
+                .zip(&made[2..])
+                .map(|(&(centre, radius, bytes), &buffer)| Ground {
+                    centre,
+                    radius,
+                    mesh: (buffer, vertices(bytes)),
+                })
+                .collect(),
             shapes: Shapes {
                 buffer: made.last().copied().filter(|_| !shapes.is_empty()),
                 spans,
@@ -448,7 +463,7 @@ impl Gpu {
     pub fn geometry(&self) -> Value {
         let pages = self.pages.iter().map(|held| held.page.data.len());
         let pages: usize = pages.sum();
-        let landscape: u32 = self.landscape.iter().map(|(_, count)| count).sum();
+        let landscape: u32 = self.landscape.iter().map(|g| g.mesh.1).sum();
         json!({"landscape_bytes": landscape * layout::VERTEX, "page_bytes": pages,
             "page_uploads": self.uploads[0], "wind_uploads": self.uploads[1],
             "rig_bytes": self.book.bytes.len()})
