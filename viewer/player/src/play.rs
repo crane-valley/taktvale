@@ -18,7 +18,7 @@ use taktvale_client::{
     shell::{Button, input::Input},
     windows::{
         player::Activity,
-        window::{Config, Window},
+        window::{Config, Window, scaled},
     },
 };
 
@@ -59,10 +59,14 @@ pub trait Game: Send {
     }
 }
 
-pub fn run<G: Game>(mut g: G, smoke: bool) -> Result<G> {
+pub fn run<G: Game, T: Send>(
+    mut g: G,
+    smoke: bool,
+    leave: impl FnOnce(G) -> Result<T> + Send,
+) -> Result<T> {
     let config = Config {
         title: G::TITLE.into(),
-        size: [1280, 720],
+        size: scaled([1280, 720]),
         full: g.desk().menu.borderless(),
         activate: !smoke,
         assets: PathBuf::new(),
@@ -77,12 +81,13 @@ pub fn run<G: Game>(mut g: G, smoke: bool) -> Result<G> {
         } else {
             play(client, &mut screen, &mut g)?
         }
+        let left = leave(g)?;
         if let Some(open) = screen.get() {
             let count = open.device.messages()?;
             ensure!(count == 0, "D3D12 reported {count} warnings")
         }
         drop(screen);
-        Ok(g)
+        Ok(left)
     })?
 }
 
