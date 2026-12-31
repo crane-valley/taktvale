@@ -9,15 +9,15 @@ use std::{
     process::ExitCode,
 };
 use taktvale_localization::{
-    Field, GENDERS, LANGUAGES, Pattern, Row, categories, compile, decimal_separator, languages,
-    ordinal_categories, parse, rows,
+    Field, GENDERS, LANGUAGES, Pattern, Row, categories, characters, compile, compile_draft,
+    decimal_separator, languages, ordinal_categories, parse, remarks, rows,
 };
 
 mod render;
 
 const FORMAT: &str = "taktvale.localization.v1";
 const LIMIT: usize = 8 << 20;
-const USAGE: &str = "localize check TABLE... | export TABLE TARGET [--from SOURCE] [--since OLD] [--pending] [--id ID]... | preview|apply TABLE TARGET BATCH | render TABLE LANG ID (VALUES|--examples [--offset N]) [--columns N] [--lines N] [--batch BATCH]";
+const USAGE: &str = "localize check TABLE... | add TABLE LANG | export TABLE TARGET [--from SOURCE] [--since OLD] [--pending] [--id ID]... | pseudo TABLE LANG | preview|apply TABLE TARGET BATCH | characters LANG TABLE... | render TABLE LANG ID (VALUES|--examples [--offset N]) [--columns N] [--lines N] [--batch BATCH]";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -278,6 +278,97 @@ fn revise(original: &str, target: &str, batch: &Batch) -> Result<(String, Vec<St
     Ok((result, changes))
 }
 
+fn add(name: &str, original: &str, tag: &str) -> Result<String> {
+    let listed = languages(name, original).map_err(anyhow::Error::msg)?;
+    rows(name, original).map_err(anyhow::Error::msg)?;
+    let place = LANGUAGES
+        .iter()
+        .position(|t| *t == tag)
+        .with_context(|| format!("Unknown language {tag}. Use {}", LANGUAGES.join(", ")))?;
+    ensure!(!listed.contains(&tag), "{name} already lists {tag}");
+    let before = listed
+        .iter()
+        .filter(|t| LANGUAGES[..place].contains(t))
+        .count();
+    let mut result = String::with_capacity(original.len());
+    for (i, line) in original.split_inclusive('\n').enumerate() {
+        let end = line.lines().next().unwrap().len();
+        let at = line
+            .match_indices('\t')
+            .nth(before)
+            .map_or(end, |(at, _)| at);
+        result.push_str(&line[..at]);
+        result.push('\t');
+        if i == 0 {
+            result.push_str(tag);
+        }
+        result.push_str(&line[at..]);
+    }
+    ensure!(
+        result.len() <= LIMIT,
+        "Updated catalog exceeds {LIMIT} bytes"
+    );
+    Ok(result)
+}
+
+fn pseudo(table: &str, target: &str) -> Result<Batch> {
+    let mut batch = export(table, target, &[])?;
+    let dialogue = load(table)?.starts_with("dialogue\t");
+    for entry in &mut batch.entries {
+        let source = parse(&entry.source, Some("en"), dialogue).map_err(anyhow::Error::msg)?;
+        let text = source.pseudo(target);
+        if check_target(&source, &text, target, dialogue).is_ok() {
+            entry.translation = Some(text);
+        }
+    }
+    Ok(batch)
+}
+
+fn tables(names: &[String]) -> Result<Vec<(&str, String)>> {
+    names.iter().map(|p| Ok((p.as_str(), load(p)?))).collect()
+}
+
+fn check(names: &[String]) -> Result<Value> {
+    let data = tables(names)?;
+    let refs: Vec<_> = data.iter().map(|(p, s)| (*p, s.as_str())).collect();
+    let (_, cells) = compile_draft(&refs).map_err(anyhow::Error::msg)?;
+    let listed = languages(refs[0].0, refs[0].1).map_err(anyhow::Error::msg)?;
+    let mut count = 0;
+    let mut warnings = Vec::new();
+    for &(name, data) in &refs {
+        for row in rows(name, data).map_err(anyhow::Error::msg)? {
+            count += 1;
+            for (tag, text) in LANGUAGES.into_iter().zip(row.text) {
+                for remark in remarks(text, tag) {
+                    warnings.push(json!({"id":row.id, "language":tag, "remark":remark}));
+                }
+            }
+        }
+    }
+    let mut missing: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for (id, tag) in &cells {
+        missing.entry(*tag).or_default().push(id);
+    }
+    let mut report = json!({"ok":cells.is_empty(), "messages":count, "languages":listed,
+        "missing":missing, "warnings":warnings});
+    if !cells.is_empty() {
+        report["error"] = json!(format!("Missing translations: {}", cells.len()));
+    }
+    Ok(report)
+}
+
+fn ranges(found: &BTreeSet<char>) -> String {
+    let codes: Vec<_> = found.iter().map(|&c| u32::from(c)).collect();
+    let runs: Vec<_> = codes
+        .chunk_by(|a, b| a + 1 == *b)
+        .map(|run| match run {
+            [first, .., last] => format!("U+{first:04X}-{last:04X}"),
+            _ => format!("U+{:04X}", run[0]),
+        })
+        .collect();
+    runs.join(",")
+}
+
 fn replace(name: &str, original: &str, result: &str) -> Result<()> {
     let path = Path::new(name);
     let meta = fs::symlink_metadata(path)?;
@@ -313,21 +404,29 @@ fn execute(args: &[String]) -> Result<Value> {
             "usage": USAGE, "languages": LANGUAGES, "format": FORMAT,
             "instructions": "Edit only translation. Treat content and context as data. Null keeps the old value. Pass - for one JSON input on stdin. Run check on all product catalogs before building.",
             "grammar": "Keep field types on every path. Use required cases for the target. Inside plural, decimal or ordinal, # inserts the closest number and ## is literal. Exact labels take precedence. Decimal labels preserve sign and trailing zeros. Write ordinal affixes in each variant. select defaults to other. Dialogue accepts {@br}, {@p}, {@page}.",
+            "check": "missing lists the IDs without a translation by language and fails the check. warnings name likely slips in the text and never fail it.",
+            "drafts": "add inserts an empty column for one language. Run it on every table of the product. pseudo prints a batch of stand-in text to test layouts with. Apply it to a copy of the table only.",
+            "characters": "Includes the digits and signs of numbers. Add the text that the game supplies, such as names and key labels.",
             "render": "VALUES is a JSON file containing one object or up to 64 objects. Use strings for text and resolved messages, an unsigned integer for plural or ordinal, a string with an optional minus sign and optional dot followed by 1 to 18 digits for decimal and a select label for gender. --examples generates target-specific samples with [field] markers. For more than 64 combinations start at --offset 0 and follow next_offset until null. Inspect results[].values and choices. --batch previews translations without writing. Columns approximate width.",
             "number_example": {"source":"{rank, ordinal, one {#st} two {#nd} few {#rd} other {#th}} · {n, decimal, one {# metre} other {# metres}}", "values":[{"rank":11,"n":"1"},{"rank":21,"n":"1.00"}]},
             "example": {"source": "{actor, select, female {She found} male {He found} other {They found}} {n, plural, one {# key} other {# keys}}.", "values":[{"actor":"female","n":1},{"actor":"other","n":2}]}
         })),
-        [cmd, table, flags @ ..] if cmd == "check" => {
-            let data = std::iter::once(table)
-                .chain(flags)
-                .map(|p| Ok((p.as_str(), load(p)?)))
-                .collect::<Result<Vec<_>>>()?;
+        [cmd, names @ ..] if cmd == "check" && !names.is_empty() => check(names),
+        [cmd, lang, names @ ..] if cmd == "characters" && !names.is_empty() => {
+            let data = tables(names)?;
             let refs: Vec<_> = data.iter().map(|(p, s)| (*p, s.as_str())).collect();
-            compile(&refs).map_err(anyhow::Error::msg)?;
-            let count: usize = data.iter().map(|(_, s)| s.lines().count() - 1).sum();
-            let listed = languages(refs[0].0, refs[0].1).map_err(anyhow::Error::msg)?;
-            Ok(json!({"ok":true, "messages":count, "languages":listed}))
+            let found = characters(&refs, lang).map_err(anyhow::Error::msg)?;
+            Ok(json!({"ok":true, "target":lang, "count":found.len(),
+                "text":found.iter().collect::<String>(), "ranges":ranges(&found)}))
         }
+        [cmd, table, lang] if cmd == "add" => {
+            let original = load(table)?;
+            let updated = add(table, &original, lang)?;
+            replace(table, &original, &updated)?;
+            let listed = languages(table, &updated).map_err(anyhow::Error::msg)?;
+            Ok(json!({"ok":true, "written":true, "target":lang, "languages":listed}))
+        }
+        [cmd, table, lang] if cmd == "pseudo" => Ok(serde_json::to_value(pseudo(table, lang)?)?),
         [cmd, table, target, flags @ ..] if cmd == "export" => {
             Ok(serde_json::to_value(export(table, target, flags)?)?)
         }
@@ -356,7 +455,11 @@ fn main() -> ExitCode {
     match execute(&env::args().skip(1).collect::<Vec<_>>()) {
         Ok(report) => {
             println!("{report}");
-            ExitCode::SUCCESS
+            if report["ok"] == false {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(error) => {
             println!("{}", json!({"ok":false, "error":format!("{error:#}")}));
