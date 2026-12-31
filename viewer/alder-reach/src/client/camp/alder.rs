@@ -7,6 +7,7 @@ pub(super) use super::places::on;
 pub use super::places::{hub, position};
 
 const PATCH: f32 = 16.;
+// `blown` in world.hlsl moves a plant by up to 0.16 m, and a banner further.
 const SWAY: f32 = 0.18;
 
 fn trail(x: f32, z: f32) -> f32 {
@@ -259,12 +260,14 @@ mod tests {
 
     #[test]
     fn a_patch_and_the_sway_of_its_plants_stay_inside_its_sphere() {
+        let first_banner = 32.;
         for patch in build(false).patches {
             assert!(patch.radius < 2. * PATCH);
             for v in patch.data.as_chunks::<40>().0 {
-                let [x, y, z] =
-                    [0, 4, 8].map(|i| f32::from_ne_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]]));
+                let [x, y, z, material] =
+                    [0, 4, 8, 36].map(|i| f32::from_ne_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]]));
                 assert!((V(x, y, z) - patch.centre).length() + SWAY <= patch.radius);
+                assert!(material < first_banner);
             }
         }
     }
