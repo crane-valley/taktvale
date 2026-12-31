@@ -35,16 +35,13 @@ PadView	Right stick: look    {zoom}: zoom	右スティックで視点移動    {
 Target	Target	対象	目标	目標	대상	Ziel	Cible	Objetivo	Alvo	Цель	Short key legend. Wake loads a region. Fill means fill light.
 Depth	Depth	奥行き	深度	深度	깊이	Tiefe	Profondeur	Fondo	Profundidade	Глубина	Short key legend. Wake loads a region. Fill means fill light.
 Item	Item	品目	物品	物品	품목	Objekt	Objet	Objeto	Item	Предмет	Short key legend. Wake loads a region. Fill means fill light.
-Eat	Eat	食べる	进食	進食	먹기	Essen	Manger	Comer	Comer	Есть	Short key legend. Wake loads a region. Fill means fill light.
 HostOnly	Spectating only. The host controls time.	観戦専用です。時間はホストが操作します。	仅限观战。时间由主机控制。	僅限觀戰。時間由主機控制。	관전 전용입니다. 호스트가 시간을 제어합니다.	Nur zuschauen. Der Host steuert die Zeit.	Observation seule. L’hôte gère le temps.	Solo observación. El anfitrión controla el tiempo.	Apenas espectador. O anfitrião controla o tempo.	Только просмотр. Временем управляет ведущий.	A remote player cannot pause or advance the host clock.
 Give	Give	渡す	给予	給予	주기	Geben	Donner	Dar	Dar	Отдать	Short key legend. Wake loads a region. Fill means fill light.
 Take	Take	取る	取出	取出	받기	Nehmen	Prendre	Tomar	Pegar	Взять	Short key legend. Wake loads a region. Fill means fill light.
 Wait	Wait	待つ	等待	等待	대기	Warten	Attendre	Esperar	Esperar	Ждать	Short key legend. Wake loads a region. Fill means fill light.
 Wake	Load region	地域読込	加载区域	載入區域	지역 로드	Gebiet laden	Charger la zone	Cargar zona	Carregar região	Загрузить зону	Short key legend. Wake loads a region. Fill means fill light.
-View	View	視点	视角	視角	시점	Ansicht	Vue	Vista	Visão	Вид	Short key legend. Wake loads a region. Fill means fill light.
 LocalPause	Local pause	自分だけ停止	本地暂停	本機暫停	로컬 정지	Lokale Pause	Pause locale	Pausa local	Pausa local	Своя пауза	Short key legend. Wake loads a region. Fill means fill light.
 Regions	Regions	地域	区域	區域	지역	Gebiete	Régions	Regiones	Regiões	Зоны	Short key legend. Wake loads a region. Fill means fill light.
-Pause	Pause	一時停止	暂停	暫停	일시 정지	Pause	Pause	Pausa	Pausar	Пауза	Short key legend. Wake loads a region. Fill means fill light.
 Lighting	Light	照明	照明	照明	조명	Licht	Lumière	Luz	Luz	Свет	Short key legend. Wake loads a region. Fill means fill light.
 Fill	Fill	補助光	补光	補光	보조광	Fülllicht	Appoint	Relleno	Luz de apoio	Подсветка	Short key legend. Wake loads a region. Fill means fill light.
 SettingsAndExit	Settings and exit	設定と終了	设置与退出	設定與離開	설정 및 종료	Optionen und Ende	Options et sortie	Ajustes y salida	Opções e saída	Настройки и выход	Short key legend. Wake loads a region. Fill means fill light.
@@ -89,3 +86,8 @@ Loaded	All regions loaded	全地域を読み込みました	所有区域已加�
 Duplicate	Order already sent	指示はすでに送信済みです	指令已发送	指令已傳送	이미 보낸 명령입니다	Befehl bereits gesendet	Ordre déjà envoyé	Orden ya enviada	Ordem já enviada	Команда уже отправлена	Session or command feedback. Player is a seat number.
 Updated	Updated. Check the target.	更新しました。対象を確認してください。	已更新，请检查目标。	已更新，請檢查目標。	갱신했습니다. 대상을 확인하세요.	Aktualisiert. Ziel prüfen.	Mise à jour effectuée. Vérifiez la cible.	Actualizado. Comprueba el objetivo.	Atualizado. Confira o alvo.	Обновлено. Проверьте цель.	Session or command feedback. Player is a seat number.
 History	Check order history	指示の履歴を確認してください	请检查指令历史	請檢查指令歷程	명령 내역을 확인하세요	Befehlsverlauf prüfen	Vérifiez l’historique des ordres	Consulta el historial de órdenes	Confira o histórico de ordens	Проверьте историю команд	Session or command feedback. Player is a seat number.
+Saved	Saved	保存済み	已保存	已儲存	저장됨	Gespeichert	Sauvegardé	Guardado	Salvo	Сохранено	Short state in the window title during play or replay.
+Watch	Watch	観戦	观战	觀戰	관전	Zusehen	Observer	Observar	Assistir	Просмотр	Short state in the window title during play or replay.
+Exit	Exit	終了	退出	離開	종료	Beenden	Quitter	Salir	Sair	Выход	Action next to the current keyboard or controller binding.
+Move	Move	移動	移动	移動	이동	Bewegen	Déplacer	Moverse	Mover	Движение	Character movement next to the movement keys or stick.
+Gather	Gather	採取	采集	採集	채집	Sammeln	Récolter	Recoger	Coletar	Сбор	Collect a resource. Short interaction prompt.

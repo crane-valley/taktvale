@@ -123,6 +123,9 @@ impl Drop for Peer {
 
 #[cfg(windows)]
 fn exercise_room(dir: &Path, out: &Path, private: &Path) -> Result<()> {
+    let drawn = run(client(dir, "taktvale-emberford").arg("smoke"))?;
+    let drawn: Value = serde_json::from_slice(drawn.split(|&b| b == b'\n').next().unwrap_or(&[]))?;
+    ensure!(drawn["presented"] == 9, "Emberford drew too little");
     let keys = private.join("room");
     run(client(dir, ENTRY)
         .args(["provision", "alder", "2"])
@@ -149,10 +152,9 @@ fn exercise_room(dir: &Path, out: &Path, private: &Path) -> Result<()> {
             player.read("waiting")?["seat"] == seat,
             "Unexpected waiting player"
         );
-        let drawn = player.row()?;
         ensure!(
-            drawn["submitted"].as_u64().is_some_and(|frames| frames > 0),
-            "The player drew nothing"
+            player.row()?["presented"] == 9,
+            "The player drew too little"
         );
         ensure!(
             player.row()?["role"] == json!({"builder":seat}),

@@ -10,6 +10,6 @@ pub mod menu;
 pub mod phrase;
 pub mod play;
 
-pub use highlands::mountains;
+pub use highlands::{horizon, mountains};
 pub use taktvale_client::shell::Key;
 pub(crate) use taktvale_view::{math, mesh, rig, wind};

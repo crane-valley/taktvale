@@ -122,7 +122,11 @@ impl Product {
     fn programs(&self) -> &'static [(&'static str, &'static [&'static str])] {
         const PLAYER: (&str, &[&str]) = ("viewer/alder-reach", &["taktvale-alder"]);
         match self {
-            Self::Online => &[PLAYER, ("action", &["taktvale-camp", "taktvale-online"])],
+            Self::Online => &[
+                PLAYER,
+                ("viewer/emberford", &["taktvale-emberford"]),
+                ("action", &["taktvale-camp", "taktvale-online"]),
+            ],
             Self::OnlineServer => &[("action", &["taktvale-online"])],
             Self::Alder(_) => &[PLAYER, ("action", &["taktvale-camp"])],
         }

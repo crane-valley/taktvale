@@ -1,0 +1,61 @@
+id	en	ja	zh-CN	zh-TW	ko	de	fr	es-ES	pt-BR	ru	context
+Berries	Berries	木の実	浆果	漿果	열매	Beeren	Baies	Bayas	Bagas	Ягоды	Material or place name. Used next to a count or a distance.
+Forge	Forge	鍛冶場	锻炉	鍛爐	대장간	Schmiede	Forge	Forja	Forja	Кузница	Place on the trail. Shown with its distance in metres.
+Hearth	Hearth	焚き火	篝火	篝火	화톳불	Feuerstelle	Foyer	Hoguera	Fogueira	Очаг	Place on the trail. Shown with its distance in metres.
+Den	Den	巣穴	巢穴	巢穴	소굴	Höhle	Tanière	Guarida	Covil	Логово	Place on the trail. Shown with its distance in metres.
+Beacon	Signal tower	烽火台	烽火台	烽火臺	봉화대	Signalturm	Tour de signal	Torre de señales	Torre de sinal	Сигнальная башня	Place on the trail. Shown with its distance in metres.
+Post	Waypost	道標	路标	路標	이정표	Wegweiser	Balise	Hito	Marco	Указатель	Place on the trail. Shown with its distance in metres.
+Distance	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} m	{place:msg}   {metres} м	Place and its distance in metres.
+Stock	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	{item:msg} {count}	Material and how much of it the camp holds.
+Demo	Demo	デモ	演示	示範	데모	Demo	Démo	Demostración	Demonstração	Демо	Short state below the game title.
+Guided	Guided	ガイド中	引导中	導引中	안내 중	Geführt	Guidé	Guiado	Guiado	С гидом	Short state below the game title.
+Finished	Finished	終了	已结束	已結束	종료됨	Beendet	Terminé	Terminado	Concluído	Завершено	Short state below the game title.
+Joining	Joining the party	パーティーに接続中	正在加入队伍	正在加入隊伍	파티 참가 중	Beitritt zur Gruppe	Connexion au groupe	Uniéndose al grupo	Entrando no grupo	Подключение к отряду	Message in the middle of the screen.
+Host	Host	ホスト	主机	主機	호스트	Host	Hôte	Anfitrión	Anfitrião	Хост	Role in an online party.
+Guest	Guest	ゲスト	访客	訪客	게스트	Gast	Invité	Invitado	Convidado	Гость	Role in an online party.
+Party	{role:msg}   {count} online	{role:msg}   {count}人接続	{role:msg}   {count}人在线	{role:msg}   {count}人上線	{role:msg}   {count}명 접속	{role:msg}   {count} online	{role:msg}   {count} en ligne	{role:msg}   {count} en línea	{role:msg}   {count} online	{role:msg}   в сети: {count}	Role in an online party and how many players are connected.
+Vital	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	P{player}   {state:msg} {value}	Player number, state and value of the meter below.
+Health	Health	体力	生命	生命	체력	Leben	Santé	Salud	Vida	Здоровье	State of the traveller next to a meter.
+Warmth	Warmth	体温	体温	體溫	체온	Wärme	Chaleur	Calor	Calor	Тепло	State of the traveller next to a meter.
+Sheltered	Sheltered	屋根の下	避风处	避風處	대피 중	Geschützt	À l'abri	A cubierto	Abrigado	В укрытии	State of the traveller next to a meter.
+Wading	Wading	水の中	涉水	涉水	물속	Im Wasser	Dans l'eau	En el agua	Na água	В воде	State of the traveller next to a meter.
+ForgeGear	Forge the gear	装備を鍛える	锻造装备	鍛造裝備	장비 제작	Ausrüstung schmieden	Forger l'équipement	Forjar el equipo	Forjar o equipamento	Выковать снаряжение	What the party has to do next. Heading.
+BuildHearth	Build the hearth	焚き火を組む	搭建篝火	搭建篝火	화톳불 짓기	Feuerstelle bauen	Bâtir le foyer	Montar la hoguera	Montar a fogueira	Сложить очаг	What the party has to do next. Heading.
+EnterDen	Enter the den	巣穴に入る	进入巢穴	進入巢穴	소굴로 들어가기	Höhle betreten	Entrer dans la tanière	Entrar en la guarida	Entrar no covil	Войти в логово	What the party has to do next. Heading.
+LightSignal	Light the signal	烽火を灯す	点燃烽火	點燃烽火	봉화 올리기	Signal entzünden	Allumer le signal	Encender la señal	Acender o sinal	Зажечь сигнал	What the party has to do next. Heading.
+SignalLit	Signal lit	烽火が灯った	烽火已点燃	烽火已點燃	봉화가 올랐다	Signal entzündet	Signal allumé	Señal encendida	Sinal aceso	Сигнал зажжён	What the party has to do next. Heading.
+Added	Supplies added	物資を加えた	已加入物资	已加入物資	물자 추가	Vorräte verstaut	Provisions ajoutées	Suministros añadidos	Suprimentos adicionados	Припасы добавлены	Short answer to an interaction.
+GearReady	Gear ready	装備が完成	装备已完成	裝備已完成	장비 완성	Ausrüstung fertig	Équipement prêt	Equipo listo	Equipamento pronto	Снаряжение готово	Short answer to an interaction.
+CampLit	Hearth lit	焚き火が灯った	篝火已点燃	篝火已點燃	화톳불 점화	Feuer brennt	Foyer allumé	Hoguera encendida	Fogueira acesa	Очаг зажжён	Short answer to an interaction.
+OnTrail	On the trail	道を見つけた	已上路	已上路	길을 찾음	Auf dem Weg	En route	En camino	A caminho	В пути	Short answer to an interaction.
+Restored	Warmth restored	体が温まった	体温已恢复	體溫已恢復	체온 회복	Aufgewärmt	Réchauffé	Calor recuperado	Calor recuperado	Тепло восстановлено	Short answer to an interaction.
+Entered	Into the den	巣穴へ入った	已进入巢穴	已進入巢穴	소굴 진입	In der Höhle	Dans la tanière	Dentro de la guarida	Dentro do covil	В логове	Short answer to an interaction.
+Closer	Move closer	もっと近くへ	再靠近些	再靠近些	더 가까이	Näher heran	Approchez	Acércate más	Chegue mais perto	Подойдите ближе	Short answer to an interaction.
+Regrowing	Regrowing	再生中	正在重新生长	正在重新生長	다시 자라는 중	Wächst nach	Repousse en cours	Volviendo a crecer	Crescendo de novo	Отрастает	Short answer to an interaction.
+PackFull	Pack full	荷物がいっぱい	背包已满	背包已滿	배낭 가득 참	Gepäck voll	Sac plein	Mochila llena	Mochila cheia	Рюкзак полон	Short answer to an interaction.
+NeedSupplies	Need more supplies	物資が足りない	物资不足	物資不足	물자 부족	Vorräte fehlen	Provisions insuffisantes	Faltan suministros	Faltam suprimentos	Не хватает припасов	Short answer to an interaction.
+NeedParty	Gather the party	仲間を集めて	召集队友	召集隊友	동료를 모으세요	Gruppe versammeln	Rassemblez le groupe	Reúne al grupo	Reúna o grupo	Соберите отряд	Short answer to an interaction.
+NeedSeal	Defeat the guardian first	先に守護者を倒して	先击败守护者	先擊敗守護者	먼저 수호자를 쓰러뜨리세요	Erst den Wächter besiegen	Battez d'abord le gardien	Primero derrota al guardián	Derrote o guardião primeiro	Сначала победите стража	Short answer to an interaction.
+Done	Already done	完了済み	已完成	已完成	이미 완료	Schon erledigt	Déjà fait	Ya está hecho	Já está feito	Уже сделано	Short answer to an interaction.
+NoBerries	No berries	木の実がない	没有浆果	沒有漿果	열매 없음	Keine Beeren	Plus de baies	Sin bayas	Sem bagas	Нет ягод	Short answer to an interaction.
+AlreadyWarm	Already warm	体は温かい	体温充足	體溫充足	이미 따뜻함	Schon warm	Déjà au chaud	Ya hay calor	Já está aquecido	Уже тепло	Short answer to an interaction.
+Bellback	Bellback	ベルバック	钟背兽	鐘背獸	벨백	Glockenrücken	Dos-de-Cloche	Lomocampana	Dorso-de-Sino	Колоколоспин	Name of the guardian.
+Recovered	Seal recovered	印を取り戻した	已取回印记	已取回印記	인장 회수	Siegel geborgen	Sceau récupéré	Sello recuperado	Selo recuperado	Печать возвращена	Replaces the name of the defeated guardian.
+HornSweep	Horn sweep	角なぎ払い	犄角横扫	犄角橫掃	뿔 휩쓸기	Hornhieb	Balayage de corne	Barrido de cuernos	Varredura de chifres	Взмах рогов	Name of the attack the guardian is making. Short.
+FallingBell	Falling bell	鐘落とし	坠钟	墜鐘	종 떨구기	Fallende Glocke	Cloche tombante	Campana caída	Sino em queda	Падающий колокол	Name of the attack the guardian is making. Short.
+GroundWave	Ground wave	地走り	地面冲击波	地面衝擊波	지면 파동	Bodenwelle	Onde de choc	Onda terrestre	Onda no chão	Волна по земле	Name of the attack the guardian is making. Short.
+CrownOpen	Crown exposed	頭が無防備	头冠破绽	頭冠破綻	머리 노출	Krone ungeschützt	Couronne exposée	Corona expuesta	Coroa exposta	Венец открыт	The guardian has just attacked and its head can be hit.
+Down	Down {seconds}	ダウン {seconds}	倒地 {seconds}	倒地 {seconds}	쓰러짐 {seconds}	Am Boden {seconds}	À terre {seconds}	Caído {seconds}	Caído {seconds}	Без сил {seconds}	A defeated player gets up after this many seconds.
+Gone	Away	離席中	离开	離開	자리 비움	Abwesend	Absent	Ausente	Ausente	Нет на месте	A player who left the party.
+Use	Use	使う	使用	使用	사용	Benutzen	Utiliser	Usar	Usar	Действие	Action next to the current keyboard or controller binding.
+Light	Light	弱攻撃	轻击	輕擊	약공격	Leicht	Légère	Ligero	Leve	Лёгкая	Action next to the current keyboard or controller binding.
+Heavy	Heavy	強攻撃	重击	重擊	강공격	Schwer	Lourde	Fuerte	Pesado	Тяжёлая	Action next to the current keyboard or controller binding.
+Dodge	Dodge	回避	闪避	閃避	회피	Ausweichen	Esquive	Esquivar	Esquivar	Уклон	Action next to the current keyboard or controller binding.
+Jump	Jump	ジャンプ	跳跃	跳躍	점프	Springen	Saut	Saltar	Pular	Прыжок	Action next to the current keyboard or controller binding.
+Guide	Guide	ガイド	引导	導引	안내	Führung	Guide	Guía	Guia	Гид	Action next to the current keyboard or controller binding.
+TakeOver	Take over	操作する	接管	接管	직접 조작	Übernehmen	Prendre la main	Tomar el control	Assumir	Управлять	Action next to the current keyboard or controller binding.
+Complete	Expedition complete	遠征達成	远征完成	遠征完成	원정 완료	Expedition geschafft	Expédition réussie	Expedición completada	Expedição concluída	Экспедиция завершена	Message in the middle of the screen.
+Frozen	The party froze	一行は凍えた	队伍冻僵了	隊伍凍僵了	일행이 얼어붙었다	Die Gruppe ist erfroren	Le groupe a gelé	El grupo se congeló	O grupo congelou	Отряд замёрз	Message in the middle of the screen.
+TimeUp	Out of time	時間切れ	时间到	時間到	시간 초과	Zeit abgelaufen	Temps écoulé	Se acabó el tiempo	Tempo esgotado	Время вышло	Message in the middle of the screen.
+RecordEnd	End of the recording	記録の終わり	录像结束	錄影結束	기록 끝	Ende der Aufzeichnung	Fin de l'enregistrement	Fin de la grabación	Fim da gravação	Конец записи	Message in the middle of the screen.
+Lost	Party connection lost	パーティーとの接続が切れた	队伍连接中断	隊伍連線中斷	파티 연결 끊김	Verbindung zur Gruppe verloren	Connexion au groupe perdue	Conexión con el grupo perdida	Conexão com o grupo perdida	Связь с отрядом потеряна	Message in the middle of the screen.

@@ -134,7 +134,7 @@ impl<'a> Still<'a> {
         }
     }
 
-    pub fn fill(&self, raster: &mut impl Raster, clip: &Rows) {
+    pub fn fill(&self, raster: &mut impl Raster, clip: &Rows, near: bool) {
         raster.vertices(1, self.here, 0);
         super::fill(raster, self.land);
         let seen = |(held, _): &&(&Held, usize)| !outside(clip, held.page.centre, held.page.radius);
@@ -151,7 +151,7 @@ impl<'a> Still<'a> {
             };
             raster.vertices(1, *places, 0);
             for (shape, span) in self.shapes.spans.iter().zip(spans) {
-                let shape = shape[*detail].clone();
+                let shape = shape[if near { 0 } else { *detail }].clone();
                 if !shape.is_empty() && !span.is_empty() {
                     raster.draw(shape, span.clone())
                 }

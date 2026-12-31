@@ -243,13 +243,24 @@ fn stopped_report(mut end: Value, active: link::Active) -> io::Result<()> {
     report(end)
 }
 
-fn player(id: &Identity, port: u16, options: &[String]) -> io::Result<Child> {
+fn player(id: &Identity, port: u16, options: &[String], buffered: bool) -> io::Result<Child> {
+    let exe = std::env::current_exe()?;
+    if id.game() == Game::Emberford {
+        return Command::new(sibling(&exe, "taktvale-emberford"))
+            .arg("join")
+            .arg(port.to_string())
+            .arg((id.seat()? - 1).to_string())
+            .args(buffered.then_some("--buffered"))
+            .args(options)
+            .stdin(Stdio::null())
+            .spawn();
+    }
     let op = match options {
         [] => "join",
         [mode] if mode == "--smoke" => "join-smoke",
         _ => return Err(invalid("Alder Reach saves on the host")),
     };
-    Command::new(sibling(&std::env::current_exe()?, "taktvale-alder"))
+    Command::new(sibling(&exe, "taktvale-alder"))
         .arg(op)
         .arg(format!("127.0.0.1:{port}"))
         .arg(id.seat()?.to_string())
@@ -282,12 +293,6 @@ fn relayed(method: &str) -> io::Result<bool> {
 fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) -> io::Result<()> {
     let id = Identity::read(dir)?;
     let seat = id.seat()?;
-    if launch && id.game() == Game::Emberford {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Emberford has no player. Use join and connect your own client",
-        ));
-    }
     let endpoint = addresses(addr)?;
     let relayed = relayed(method)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -306,7 +311,7 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
             Duration::from_secs(120)
         };
     let mut app = Starting(if launch {
-        Some(player(&id, port, options)?)
+        Some(player(&id, port, options, relayed)?)
     } else {
         None
     });
@@ -347,7 +352,7 @@ fn join(dir: &Path, method: &str, addr: &str, launch: bool, options: &[String]) 
     report(json!({"event":"closed","game":id.game(),"seat":seat}))
 }
 
-const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR [--observers], observe OBSERVER_ID --direct HOST:PORT|--relay HOST:PORT BUDGET SAMPLES [--full], relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join ID --direct HOST:PORT|--relay HOST:PORT, play ALDER_OR_RACE_ID --direct HOST:PORT|--relay HOST:PORT [--smoke]";
+const USAGE: &str = "Use lobby, info, provision emberford|alder|race SEATS NEW_DIR [--observers], observe OBSERVER_ID --direct HOST:PORT|--relay HOST:PORT BUDGET SAMPLES [--full], relay ID --listen IP:PORT, host|resume ID WORLD --listen IP:PORT|--relay HOST:PORT [--until TICK], join ID --direct HOST:PORT|--relay HOST:PORT, play ID --direct HOST:PORT|--relay HOST:PORT [--smoke, or --guide and --record NEW for Emberford]";
 
 pub fn run(args: &[String]) -> io::Result<()> {
     match args {

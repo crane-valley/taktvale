@@ -9,8 +9,8 @@ games without a GPU. Use Windows for the playable 3D client.
 
 ## Start a room
 
-1. Select **1** on the organizer's computer. Choose Alder Reach for a
-   shared village or a two-builder race. Supply a new folder under an
+1. Select **1** on the organizer's computer. Choose Emberford for an
+   expedition, or Alder Reach for a shared village or a two-builder race. Supply a new folder under an
    existing private directory.
 2. Keep the host folder. Give each player only their numbered folder over
    a private, authenticated channel. Each contains a private key. Never
@@ -41,8 +41,13 @@ for a rehearsal. Do not publish the installation directory as a file share.
 
 ## Controls
 
-Press **F4** to change keys or sound. Press **H** for in-game hints.
+Press **F4** to change keys or sound. Press **H** in Alder Reach for hints.
 
+* **Emberford.** Follow the yellow marker. E gathers, forges and lights the
+  hearth. Q eats a berry for warmth. In the den, J and K attack, left Shift
+  dodges and Space jumps. G hands your traveler to the guide and back.
+  The trip starts when every invited player has joined. The guide takes
+  over for a player who leaves, until they join again.
 * **Alder Reach.** Choose a target with Q and gather with E. Each player
   controls the builder on their invitation. The host saves the village.
 * **Race.** Both players must be connected. Gather timber and stone. B
@@ -64,8 +69,8 @@ before retrying. Replace the entire room if a key might have been shared.
 To allow one reader per invited viewpoint, provision from a terminal
 with `./taktvale-online provision race 2 ../private/room --observers`.
 Use a new private directory for each room. The option also works for
-`alder`. Give a reader only their `observer-N` directory.
-The view includes the chosen player's private energy. Protect recordings and keys accordingly.
+`emberford` and `alder`. Give a reader only their `observer-N` directory.
+The view includes the chosen player's private warmth or energy. Protect recordings and keys accordingly.
 
 Start the host as usual. From another terminal run
 `./taktvale-online observe ../private/room/observer-1 --direct 192.168.1.20:42423 256 120`.

@@ -55,7 +55,10 @@ fn lobby() -> io::Result<()> {
     )?;
     match action.as_str() {
         "provision" => {
-            let game = select("1 Alder co-op    2 Alder race", &["alder", "race"])?;
+            let game = select(
+                "1 Emberford co-op    2 Alder co-op    3 Alder race",
+                &["emberford", "alder", "race"],
+            )?;
             let count = if game == "race" {
                 "2".into()
             } else {
@@ -77,7 +80,7 @@ fn lobby() -> io::Result<()> {
             if !cfg!(windows) && !host {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Use a Windows player for a settlement or race",
+                    "The players need Windows",
                 ));
             }
             let folder = path(if host {

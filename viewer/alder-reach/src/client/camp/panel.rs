@@ -392,29 +392,6 @@ fn contest(ui: &mut Hud, words: Words<'_>, race: store::session::Race) {
     }
 }
 
-fn prompts(ui: &mut Hud, words: Words<'_>, items: &[(&'static str, M<'_>)]) {
-    let mut x = 1247.;
-    let n = items.len() as f32;
-    let left = if words.game.racing() { 420. } else { 555. };
-    let gap = 14.;
-    let width = (x - left - (n - 1.) * gap) / n;
-    for &(token, name) in items.iter().rev() {
-        let key = words.key(token);
-        let cap = (key.chars().count() as f32 * 8. + 17.).min(width * 0.52);
-        x -= width;
-        ui.rect(x, 653., cap, 24., 0xfff7dc, 0.92);
-        words.row(
-            ui,
-            [x + 5., 659., cap - 10., 12.],
-            &[M::Literal(key)],
-            INK,
-            true,
-        );
-        words.put(ui, [x + cap + 7., 659., width - cap - 7., 12.], name, TEXT);
-        x -= gap;
-    }
-}
-
 pub fn draw(g: &Village, lens: Lens, size: [u32; 2]) -> Hud {
     let words = Words {
         game: g,
@@ -554,16 +531,17 @@ pub fn draw(g: &Village, lens: Lens, size: [u32; 2]) -> Hud {
     let view = ("C", M::View);
     let target = ("Q", M::Target);
     let gather = ("E", M::Gather);
+    let left = if g.racing() { 420. } else { 555. };
+    let prompts =
+        |ui: &mut Hud, items: &[(&'static str, M<'_>)]| words.text.prompts(ui, left, items);
     if g.watching() && !g.desk.paused {
         prompts(
             &mut ui,
-            words,
             &[("1-4", M::Follow), view, ("F1", M::Literal("HUD")), help],
         );
     } else if g.script.is_some() {
         prompts(
             &mut ui,
-            words,
             &[
                 ("P", M::Play),
                 (".", M::Step),
@@ -574,28 +552,26 @@ pub fn draw(g: &Village, lens: Lens, size: [u32; 2]) -> Hud {
         );
     } else if g.desk.paused {
         if g.full {
-            prompts(&mut ui, words, &[("ESC", M::SaveReplay)]);
+            prompts(&mut ui, &[("ESC", M::SaveReplay)]);
         } else {
-            prompts(&mut ui, words, &[("P", M::Continue), help]);
+            prompts(&mut ui, &[("P", M::Continue), help]);
         }
     } else if locked {
         if !words.text.on_pad() {
             prompts(
                 &mut ui,
-                words,
                 &[view, help, ("F4", M::Settings), ("ESC", M::Exit)],
             );
         } else {
-            prompts(&mut ui, words, &[view, help, ("F4", M::SettingsAndExit)]);
+            prompts(&mut ui, &[view, help, ("F4", M::SettingsAndExit)]);
         }
     } else if g.racing() {
         prompts(
             &mut ui,
-            words,
             &[target, gather, ("B", M::Board), ("X", M::Axe), help],
         );
     } else {
-        prompts(&mut ui, words, &[target, gather, ("TAB", M::Item), help]);
+        prompts(&mut ui, &[target, gather, ("TAB", M::Item), help]);
     }
     let mut show = |text: M<'_>| {
         ui.rect(314., 566., 652., 36., INK, 0.88);

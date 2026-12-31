@@ -3,6 +3,7 @@ use crate::{
     menu::Menu,
     phrase::{Phrase, stroke_line},
 };
+use std::{borrow::Cow, slice};
 
 const INK: u32 = 0x08171e;
 const TEXT: u32 = 0xfff5df;
@@ -102,17 +103,16 @@ impl Hud {
         self.diamond(x, y, r - 1.64, INK);
         self.diamond(x, y, r * 0.39, accent);
     }
-    pub fn prompt(&mut self, right: f32, y: f32, items: &[(&str, &str)]) {
-        let mut x = right;
-        for (key, word) in items.iter().rev() {
-            let title = word.len() as f32 * 10.45;
-            let cap = key.len() as f32 * 9.48 + 14.;
-            x -= title + cap + 10.;
-            self.rect(x, y, cap, 22., 0xfff7dc, 0.92);
-            self.text(x + 7., y + 6., 1.58, key, INK);
-            self.text(x + cap + 10., y + 5., 1.74, word, TEXT);
-            x -= 20.;
-        }
+}
+
+struct Cap<'a>(&'a str);
+
+impl Phrase for Cap<'_> {
+    fn text(&self, _: &str) -> Cow<'_, str> {
+        self.0.into()
+    }
+    fn literal(&self) -> Option<&str> {
+        Some(self.0)
     }
 }
 
@@ -180,6 +180,22 @@ impl<'a> Words<'a> {
             x
         };
         hud.text(x, y + (h - height) * 0.5, height / 6., &label, colour);
+    }
+
+    pub fn prompts<P: Phrase>(self, hud: &mut Hud, left: f32, items: &[(&'a str, P)]) {
+        let (right, gap) = (1247., 14.);
+        let n = items.len().max(1) as f32;
+        let step = (right - left + gap) / n;
+        let width = step - gap;
+        for (i, (token, name)) in items.iter().enumerate() {
+            let x = left + step * i as f32;
+            let key = self.key(token);
+            let cap = (key.chars().count() as f32 * 8. + 17.).min(width * 0.52);
+            hud.rect(x, 653., cap, 24., 0xfff7dc, 0.92);
+            self.row(hud, [x + 5., 659., cap - 10., 12.], &[Cap(key)], INK, true);
+            let rest = [x + cap + 7., 659., width - cap - 7., 12.];
+            self.row(hud, rest, slice::from_ref(name), TEXT, false);
+        }
     }
 }
 

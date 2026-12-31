@@ -124,12 +124,15 @@ const LOCAL: &[&str] = &[
     "taktvale-client",
     "taktvale-compound",
     "taktvale-d3d12",
+    "taktvale-emberford",
     "taktvale-frame",
     "taktvale-gpu",
     "taktvale-kit",
     "taktvale-localization",
+    "taktvale-player",
     "taktvale-shaders",
     "taktvale-shell",
+    "taktvale-view",
     "taktvale-windows",
 ];
 

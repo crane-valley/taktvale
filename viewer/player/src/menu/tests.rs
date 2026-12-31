@@ -5,7 +5,7 @@ const SAMPLE: Bindings = &[
     (Key::W, Text::Forward, Slot::MoveUp),
     (Key::E, Text::Use, Slot::South),
     (Key::Q, Text::Eat, Slot::West),
-    (Key::R, Text::Replay, Slot::LayerSouth),
+    (Key::R, Text::Give, Slot::LayerSouth),
 ];
 
 #[test]

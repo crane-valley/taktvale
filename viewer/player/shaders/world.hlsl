@@ -19,6 +19,7 @@ static const float LACQUER = 21;
 static const float SKIN = 22;
 static const float WOVEN = 23;
 static const float WORN = 24;
+static const float HORIZON = 27;
 static const float BANNER = 32;
 
 struct Globals {
@@ -128,6 +129,7 @@ Surface world_vertex(float3 position : ATTR0, float3 normal : ATTR1, float3 colo
         return surface;
     }
     surface.world = blown(placed(place, position), place.at_width.y, material);
+    if (material == HORIZON) surface.world.xz += globals.focus_cutaway.xz;
     surface.clip = through(globals.clip, surface.world);
     return surface;
 }
@@ -414,7 +416,8 @@ bool hides_focus(Surface surface, float depth) {
 }
 
 float3 hazed(float3 colour, float3 v, float distance) {
-    float haze = max(0, distance - 12.0);
+    float focus = length(globals.focus_cutaway.xyz - globals.eye_seconds.xyz);
+    float haze = max(0, distance - max(12.0, focus));
     float fog = 1.0 - exp2(-globals.mist_density.w * haze * haze);
     float lobe = saturate(dot(-v, globals.sunward_offset.xyz));
     float3 tint = lerp(globals.mist_density.rgb, float3(1.2, 0.62, 0.28), lobe * lobe);
@@ -427,8 +430,9 @@ float4 world_fragment(Surface surface) : SV_Target {
                 : max(0, dot(globals.clip[3], float4(surface.world, 1)));
     if (globals.depth_only.x > 0) return float4(depth_colour(depth), 1);
     if (m == SKY) return float4(develop(sunset(unit(surface.world))), 1);
-    if (globals.focus_cutaway.w > 0 && m != WIRE && hides_focus(surface, depth)) discard;
-    if (m == RIDGE) return float4(develop(ridge(surface)), 1);
+    bool ground = m == TURF || m == WATER;
+    if (globals.focus_cutaway.w > 0 && m != WIRE && !ground && hides_focus(surface, depth)) discard;
+    if (m == RIDGE || m == HORIZON) return float4(develop(ridge(surface)), 1);
 
     float3 view = globals.eye_seconds.xyz - surface.world;
     float3 v = unit(view);

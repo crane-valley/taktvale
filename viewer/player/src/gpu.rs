@@ -445,7 +445,6 @@ impl Gpu {
             return Ok(());
         }
         self.still_lamp = None;
-        self.uploads[0] += 1;
         let mut old = std::mem::take(&mut self.pages);
         let new: Vec<_> = wanted
             .iter()
@@ -473,6 +472,7 @@ impl Gpu {
         let made = if sent.is_empty() {
             vec![]
         } else {
+            self.uploads[0] += 1;
             load(device, &sent)?
         };
         let mut made = made.into_iter();
@@ -534,9 +534,6 @@ impl Gpu {
     ) -> Result<Acquired, Failure> {
         let look = f.look;
         let size = device.surface(surface)?.size;
-        if f.moving.feet.len() > light::FEET {
-            return Err("too many pairs of feet".into());
-        }
         self.hold(device, f.pages)?;
         if self
             .air
@@ -676,14 +673,14 @@ impl Gpu {
                         r.pipeline(k.sun);
                         r.group(0, groups.globals);
                         r.data(&caster(sun, LIGHT_PASSES));
-                        still.fill(r, &sun);
+                        still.fill(r, &sun, false);
                         fill(r, &moving)
                     }
                     Scope::Raster(r) if pass == p.world => {
                         r.pipeline(k.world);
                         r.group(0, groups.globals);
                         r.group(1, groups.shadows);
-                        still.fill(r, &light::eye(&f.lens));
+                        still.fill(r, &light::eye(&f.lens), false);
                         fill(r, &moving);
                         r.pipeline(k.puffs);
                         r.group(0, groups.globals);
@@ -706,7 +703,7 @@ impl Gpu {
                         let at = |all: &[_; 6]| all.iter().position(|&f| f == pass);
                         if let Some(face) = at(&p.still) {
                             r.data(&caster(faces[face], LAMP_PASSES));
-                            still.fill(r, &faces[face])
+                            still.fill(r, &faces[face], true)
                         } else if let Some(face) = at(&p.live) {
                             r.data(&caster(faces[face], LAMP_PASSES));
                             r.vertices(1, self.here, 0);

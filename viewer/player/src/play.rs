@@ -48,6 +48,7 @@ pub trait Game: Send {
     fn blur(&mut self) {
         self.desk_mut().blur()
     }
+    fn primary(&mut self) {}
     fn translate(&mut self, key: Key, pressed: bool) -> Option<Key> {
         let visible = self.desk().menu.visible();
         let action = self.desk_mut().menu.input(key, pressed);
@@ -277,6 +278,11 @@ impl Hand {
             }
             return;
         }
+        if input.clicked.has(Button::Left) {
+            self.stale = true;
+            g.primary()
+        }
+        let desk = g.desk_mut();
         let dragged = desk.controls.drag;
         let pressed = input.clicked.has(Button::Right);
         if pressed {

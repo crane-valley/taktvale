@@ -9,7 +9,7 @@ use taktvale_client::kit::view::{Axes, Rows, cube_face};
 const SUN_SPAN: f32 = 39.;
 const SUN_DEPTH: f32 = 256.;
 pub const FILLS: usize = 4;
-pub const FEET: usize = 4;
+const FEET: usize = 4;
 
 pub struct Lit<'a> {
     pub size: [u32; 2],
@@ -72,7 +72,10 @@ pub fn globals(f: &Frame, lit: &Lit) -> Globals {
         }
     }
     let mut feet = [[0.; 4]; FEET];
-    for (to, (at, radius)) in feet.iter_mut().zip(&f.moving.feet) {
+    let mut near: Vec<_> = f.moving.feet.iter().collect();
+    let away = |(at, _): &(V, f32)| (*at - f.focus).length();
+    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    for (to, (at, radius)) in feet.iter_mut().zip(near) {
         *to = row(at.array(), radius.powi(-2))
     }
     let texel = if lit.casts {

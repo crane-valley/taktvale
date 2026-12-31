@@ -55,10 +55,11 @@ const ROWS: usize = 31;
 struct Highlands {
     rows: Vec<Vec<V>>,
     focus: V,
+    size: V,
 }
 
 impl Highlands {
-    fn new(focus: V) -> Self {
+    fn new(focus: V, size: V) -> Self {
         let local = |j: usize, k: usize| {
             let d = Z.offset((k % SECTORS) as f32 * TAU / SECTORS as f32);
             let p = d * (64. + j as f32 * 4.);
@@ -81,7 +82,7 @@ impl Highlands {
         let rows: Vec<Vec<_>> = (0..=ROWS)
             .map(|i| (0..SECTORS).map(|k| local(i, k)).collect())
             .collect();
-        Self { rows, focus }
+        Self { rows, focus, size }
     }
     fn patches(&self) -> impl Iterator<Item = [usize; 2]> {
         (0..ROWS)
@@ -90,7 +91,7 @@ impl Highlands {
     }
     fn emit(&self, m: &mut Mesh, [i, sector]: [usize; 2], depth: u8, material: f32) {
         let rows = &self.rows;
-        let focus = self.focus;
+        let V(wide, tall, deep) = self.size;
         let vertex = |j: usize, k: usize| {
             let k = k % SECTORS;
             let v = rows[j][k];
@@ -104,7 +105,8 @@ impl Highlands {
                 ((v.1 - 0.5) * 0.125 + 1.14 * (0.65 - n.1)).clamp(0., 1.),
             );
             let snow = ((v.1 + noise(v * 0.22) * 9. + 9.2 * n.1 - 28.) * 0.37).clamp(0., 1.);
-            (focus + v, n, c.blend(V::rgb(0xfffafa), snow))
+            let at = self.focus + V(v.0 * wide, v.1 * tall, v.2 * deep);
+            (at, n, c.blend(V::rgb(0xfffafa), snow))
         };
         for j in i..(i + 8).min(ROWS) {
             for k in sector..(sector + 10).min(SECTORS) {
@@ -120,9 +122,21 @@ impl Highlands {
     }
 }
 
-pub fn mountains(m: &mut Mesh, focus: V, lean: bool) {
-    let range = Highlands::new(focus);
+fn raise(m: &mut Mesh, range: Highlands, material: f32, lean: bool) {
     for patch in range.patches() {
-        range.emit(m, patch, u8::from(!lean), 9.)
+        range.emit(m, patch, u8::from(!lean), material)
     }
+}
+
+pub fn mountains(m: &mut Mesh, focus: V, lean: bool) {
+    raise(m, Highlands::new(focus, V(1., 1., 1.)), 9., lean)
+}
+
+pub fn horizon(m: &mut Mesh, lean: bool) {
+    raise(
+        m,
+        Highlands::new(V::default(), V(1.38, 1.28, 1.38)),
+        27.,
+        lean,
+    )
 }
