@@ -1,4 +1,4 @@
-use super::format::formats;
+use super::{Runtime, format::formats};
 use std::ffi::c_void;
 use taktvale_gpu::{
     Beyond, Caps, Error, Format, FormatTable, FormatUse, Limits, Result, ShaderFeatures, Support,
@@ -10,8 +10,20 @@ pub const STREAMS: usize = D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT as usize;
 #[derive(Clone, Copy, Debug)]
 pub struct Tiers {
     pub enhanced_barriers: bool,
+    pub render_passes: bool,
+    pub pass_tier: i32,
     pub mixed_heaps: bool,
-    pub render_passes: i32,
+}
+impl Tiers {
+    pub fn within(self, runtime: Runtime) -> Self {
+        use Runtime::*;
+        Self {
+            enhanced_barriers: self.enhanced_barriers && matches!(runtime, Newest | Passless),
+            render_passes: self.render_passes && matches!(runtime, Newest | States),
+            mixed_heaps: self.mixed_heaps && runtime != Oldest,
+            ..self
+        }
+    }
 }
 
 pub fn ask<T>(device: &ID3D12Device, feature: D3D12_FEATURE, mut data: T) -> Result<T> {
@@ -40,10 +52,16 @@ pub fn tiers(device: &ID3D12Device) -> Result<Tiers> {
         D3D12_FEATURE_D3D12_OPTIONS12,
         D3D12_FEATURE_DATA_D3D12_OPTIONS12::default(),
     );
+    let options18 = ask(
+        device,
+        D3D12_FEATURE_D3D12_OPTIONS18,
+        D3D12_FEATURE_DATA_D3D12_OPTIONS18::default(),
+    );
     Ok(Tiers {
         enhanced_barriers: options12.is_ok_and(|o| o.EnhancedBarriersSupported.as_bool()),
+        render_passes: options18.is_ok_and(|o| o.RenderPassesValid.as_bool()),
+        pass_tier: options5.map_or(0, |o| o.RenderPassesTier.0),
         mixed_heaps: options.ResourceHeapTier == D3D12_RESOURCE_HEAP_TIER_2,
-        render_passes: options5.map_or(0, |o| o.RenderPassesTier.0),
     })
 }
 
@@ -242,4 +260,28 @@ pub fn support(device: &ID3D12Device, memory: u64) -> Result<Support> {
     };
     support.check()?;
     Ok(support)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_runtime_uses_less_of_what_the_device_has() {
+        let uses = |has: bool, runtime| {
+            let device = Tiers {
+                enhanced_barriers: has,
+                render_passes: has,
+                pass_tier: 0,
+                mixed_heaps: has,
+            };
+            let t = device.within(runtime);
+            [t.enhanced_barriers, t.render_passes, t.mixed_heaps]
+        };
+        assert_eq!(uses(true, Runtime::Newest), [true; 3]);
+        assert_eq!(uses(true, Runtime::States), [false, true, true]);
+        assert_eq!(uses(true, Runtime::Passless), [true, false, true]);
+        assert_eq!(uses(true, Runtime::Oldest), [false; 3]);
+        assert_eq!(uses(false, Runtime::Newest), [false; 3])
+    }
 }

@@ -93,6 +93,14 @@ pub fn layout(access: Access) -> D3D12_BARRIER_LAYOUT {
         _ => D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
     }
 }
+type Stop = (
+    D3D12_BARRIER_SYNC,
+    D3D12_BARRIER_ACCESS,
+    D3D12_BARRIER_LAYOUT,
+);
+fn stop(access: Access) -> Stop {
+    (sync(access), touch(access), layout(access))
+}
 
 // A descriptor table names more stages than one barrier does, and the older
 // states have to cover the table.
@@ -185,15 +193,22 @@ impl Batch {
         }
         if !ordered(before, after) {
             let flags = D3D12_TEXTURE_BARRIER_FLAG_NONE;
-            self.push(
-                resource,
-                planes,
-                part,
-                (sync(before), touch(before), layout(before)),
-                after,
-                flags,
-            )
+            self.push(resource, planes, part, stop(before), stop(after), flags)
         }
+    }
+    pub fn samples(&mut self, resource: &ID3D12Resource, part: Part, resolved: bool) {
+        let drawn = stop(Access::COLOR);
+        let read = (
+            D3D12_BARRIER_SYNC_RESOLVE,
+            D3D12_BARRIER_ACCESS_RESOLVE_SOURCE,
+            D3D12_BARRIER_LAYOUT_RESOLVE_SOURCE,
+        );
+        let (from, to) = if resolved {
+            (read, drawn)
+        } else {
+            (drawn, read)
+        };
+        self.push(resource, 1, part, from, to, D3D12_TEXTURE_BARRIER_FLAG_NONE)
     }
     pub fn common(&mut self, resource: &ID3D12Resource, planes: u32, part: Part, after: Access) {
         let from = (
@@ -206,7 +221,7 @@ impl Batch {
             planes,
             part,
             from,
-            after,
+            stop(after),
             D3D12_TEXTURE_BARRIER_FLAG_NONE,
         )
     }
@@ -260,7 +275,7 @@ impl Batch {
             planes,
             part,
             from,
-            first,
+            stop(first),
             D3D12_TEXTURE_BARRIER_FLAG_DISCARD,
         );
         if first != after {
@@ -274,21 +289,17 @@ impl Batch {
         resource: &ID3D12Resource,
         planes: u32,
         part: Part,
-        from: (
-            D3D12_BARRIER_SYNC,
-            D3D12_BARRIER_ACCESS,
-            D3D12_BARRIER_LAYOUT,
-        ),
-        after: Access,
+        from: Stop,
+        to: Stop,
         flags: D3D12_TEXTURE_BARRIER_FLAGS,
     ) {
         self.textures.push(D3D12_TEXTURE_BARRIER {
             SyncBefore: from.0,
-            SyncAfter: sync(after),
+            SyncAfter: to.0,
             AccessBefore: from.1,
-            AccessAfter: touch(after),
+            AccessAfter: to.1,
             LayoutBefore: from.2,
-            LayoutAfter: layout(after),
+            LayoutAfter: to.2,
             pResource: borrowed(resource),
             Subresources: range(planes, part),
             Flags: flags,
