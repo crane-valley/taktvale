@@ -68,6 +68,14 @@ Error::Lost
 - D3D12: DXGI_ERROR_DEVICE_REMOVED and GetDeviceRemovedReason. By default a
   process has one ID3D12Device for each adapter, so everything that was made
   from the lost one has to be dropped before the next one is opened.
+- D3D12, the last pass that was finished and the first that was not, both in the
+  text: every pass writes a number of its own before and after itself, by
+  WriteBufferImmediate as MARKER_IN and MARKER_OUT. The buffer lies in memory of
+  the process, opened by OpenExistingHeapFromAddress, because that stays after a
+  removal. A number says which pass it is and not when it runs, since recorders
+  work on several threads. submit keeps the names in the order of the lists. The
+  two passes are the neighbourhood of a fault and no proof, because passes
+  overlap on the GPU. A device without existing heaps leaves them out.
 - Vulkan: VK_ERROR_DEVICE_LOST.
 - The window stays, the surface goes with the device.
 - Metal: MTLCommandBufferErrorDeviceRemoved. An iOS device does not go away, a
@@ -444,6 +452,12 @@ timer, Device::timings
   timer. Their time belongs to the section of the first, and the other sections
   show none. To end the pass for a timer would cost the load and store that
   joining saves, and would measure a frame that nobody plays.
+
+name of a pass
+- D3D12: BeginEvent with metadata 1, which is plain ANSI text, and EndEvent
+  around the pass and its timer. PIX and RenderDoc show it.
+- Vulkan: nothing yet. It would be a label of VK_EXT_debug_utils.
+- Metal: the label of the encoder.
 
 ## Below the contract
 
@@ -959,6 +973,9 @@ backends or two PCs are compared with that setting written down.
   that has both.
 - D3D12: the read-only flags of a render pass on a runtime from before 2022. The
   specification has them since its version 1.11.
+- D3D12: the passes in the text of Error::Lost after a hang or a new driver, and
+  what their markers cost on a weak GPU. The test on WARP removes the device
+  itself.
 - Metal: that a depth attachment without writes can be sampled in its pass.
 - Metal: that instance_id is without its base after MSC.
 - Metal: imageblock sizes of families other than 2 and 3.

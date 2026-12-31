@@ -43,8 +43,9 @@ Option 3, the crate `taktvale-client` in `client`.
   window. `pad::State` also has the raw sticks and triggers.
 - `Screen` holds the device, the surface and what the game made with them, all
   from one closure. It fits the surface to the window. After a loss it calls the
-  closure again, up to five times in a row with growing pauses, and passes every
-  other error on.
+  closure again with growing pauses, up to five times in a row. While the device
+  itself cannot be opened, as during the update of a driver, it goes on for a
+  minute. It passes every other error on.
 - The backend is a type that the game names. A backend says how it paces
   frames, and nothing else in the crate knows it.
 - The crate exports the parts below under their own names.
@@ -64,8 +65,8 @@ game.
 - Good, because the [external consumer](../external-consumer.md) needs no winit.
 - Bad, because the window and the pads exist only on Windows. `Screen` and
   `Input` build everywhere.
-- Bad, because `Screen` counts tries and not time. A driver update that takes
-  longer than all pauses ends the game.
+- Bad, because the last picture stands still for a minute before the game ends
+  when the device is gone for good.
 - Sound came after this record, with [one stream](0007-one-stream-for-sound.md).
 - Alder Reach [moved to the crate](0008-alder-reach-on-the-rendering-layers.md)
   after this record, and `stage` and winit went. [Emberford](0009-share-the-player-between-two-games.md) followed.

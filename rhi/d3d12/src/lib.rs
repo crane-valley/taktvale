@@ -5,6 +5,7 @@ mod barrier;
 mod device;
 mod format;
 mod loader;
+mod marks;
 mod memory;
 mod native;
 mod pipeline;

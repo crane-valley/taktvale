@@ -2,12 +2,14 @@ use super::{
     Shared,
     barrier::{Batch, OldBatch, Part, born, states},
     device::{Direct3d12, PipelineEntry, Reading},
-    fault,
     format::formats,
+    marks::Passes,
     memory::{Core, Page, lock, write_rows},
     support::STREAMS,
 };
-use std::{collections::HashMap, mem::ManuallyDrop, ops::Range, sync::atomic::Ordering};
+use std::{
+    collections::HashMap, ffi::CString, mem::ManuallyDrop, ops::Range, sync::atomic::Ordering,
+};
 use taktvale_gpu::*;
 use windows::{
     Win32::{
@@ -16,6 +18,8 @@ use windows::{
     },
     core::Interface,
 };
+
+const PIX_EVENT_ANSI_VERSION: u32 = 1;
 
 pub struct List {
     allocator: Shared<ID3D12CommandAllocator>,
@@ -26,7 +30,7 @@ impl List {
     pub fn new(core: &Core) -> Result<Self> {
         core.count();
         core.count();
-        Self::make(core).map_err(|e| fault("command list", e))
+        Self::make(core).map_err(|e| core.fault("command list", e))
     }
     fn make(core: &Core) -> windows::core::Result<Self> {
         let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -60,7 +64,7 @@ impl List {
                         .0
                         .Reset(&self.allocator.0, None::<&ID3D12PipelineState>)
                 })
-                .map_err(|e| fault("command list", e))?;
+                .map_err(|e| d.core.fault("command list", e))?;
         }
         self.heaps(d);
         Ok(())
@@ -73,9 +77,9 @@ impl List {
                 .SetDescriptorHeaps(&[Some(d.views.heap.0.clone())])
         }
     }
-    fn close(&self) -> Result<()> {
+    fn close(&self, core: &Core) -> Result<()> {
         // SAFETY: The list is open and belongs to the caller.
-        unsafe { self.list.0.Close() }.map_err(|e| fault("command list", e))
+        unsafe { self.list.0.Close() }.map_err(|e| core.fault("command list", e))
     }
 }
 
@@ -98,7 +102,7 @@ struct Lent<'r> {
 impl Drop for Lent<'_> {
     fn drop(&mut self) {
         if let Some(l) = self.list.take() {
-            let _ = l.close();
+            let _ = l.close(&self.d.core);
             lock(&self.d.slots[self.slot].lists).push(l)
         }
     }
@@ -109,6 +113,7 @@ pub struct Commands<'r> {
     page: Option<Page>,
     fault: Option<Error>,
     spans: Vec<(u16, u32, u32)>,
+    passes: Passes,
     tracked: Tracked,
     surfaces: Vec<Surface>,
     reads: Vec<Readback>,
@@ -118,6 +123,7 @@ pub struct Finished {
     of: (DeviceId, u64),
     fault: Option<Error>,
     spans: Vec<(u16, u32, u32)>,
+    passes: Passes,
     tracked: Tracked,
     surfaces: Vec<Surface>,
     reads: Vec<Readback>,
@@ -136,6 +142,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
             page: None,
             fault: None,
             spans: vec![],
+            passes: vec![],
             tracked: Tracked::default(),
             surfaces: vec![],
             reads: vec![],
@@ -151,7 +158,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
         }
         let mut wrong = finished.iter_mut().find_map(|f| f.fault.take());
         for f in &finished {
-            wrong = wrong.or(f.list.close().err())
+            wrong = wrong.or(f.list.close(&d.core).err())
         }
         if let Some(wrong) = wrong {
             lock(&d.slots[slot].lists).extend(finished.into_iter().map(|f| f.list));
@@ -209,8 +216,12 @@ impl taktvale_gpu::Recording for Recording<'_> {
                 .0
                 .ResolveQueryData(&s.stamps.0, kind, 0, count, &s.ticks.0, 0)
         }
-        head.close()?;
-        tail.close()?;
+        head.close(&d.core)?;
+        tail.close(&d.core)?;
+        if let Some(marks) = &d.core.marks {
+            let passes = finished.iter_mut().map(|f| std::mem::take(&mut f.passes));
+            marks.sent(passes.flatten().collect())
+        }
         let all: Vec<&List> = [&head]
             .into_iter()
             .chain(finished.iter().map(|f| &f.list))
@@ -224,13 +235,13 @@ impl taktvale_gpu::Recording for Recording<'_> {
         let mut presented = Ok(());
         for f in &finished {
             for &s in &f.surfaces {
-                let done = d.screens.get_mut(s)?.present();
+                let done = d.screens.get_mut(s)?.present(&d.core);
                 presented = presented.and(done)
             }
         }
         d.last += 1;
         // SAFETY: The fence belongs to this device. It also covers presenting.
-        unsafe { d.queue.0.Signal(&d.fence.0, d.last) }.map_err(|e| fault("submit", e))?;
+        unsafe { d.queue.0.Signal(&d.fence.0, d.last) }.map_err(|e| d.core.fault("submit", e))?;
         for f in &finished {
             for &r in &f.reads {
                 lock(&d.readings).get_mut(r)?.submission = Some(d.last)
@@ -266,14 +277,14 @@ impl<'r> Commands<'r> {
     /// that the last barrier gave it, see `layout` and `states`.
     pub fn native(
         &mut self,
-        _: &str,
+        name: &str,
         timer: Option<u16>,
         calls: impl FnOnce(&Direct3d12, &ID3D12GraphicsCommandList4) -> Result<()>,
     ) {
         if self.fault.is_some() {
             return;
         }
-        let started = self.start(timer);
+        let started = self.start(name, timer);
         let done = calls(self.d(), self.list());
         self.keep(done);
         self.lent.list.as_ref().unwrap().heaps(self.d());
@@ -302,7 +313,19 @@ impl<'r> Commands<'r> {
             at
         })
     }
-    fn start(&self, timer: Option<u16>) -> Option<(u16, u32)> {
+    fn start(&mut self, name: &str, timer: Option<u16>) -> Option<(u16, u32)> {
+        let name = CString::new(name).unwrap_or_default();
+        let text = name.as_bytes_with_nul();
+        let (at, size) = (text.as_ptr().cast(), text.len() as u32);
+        // SAFETY: The list copies the text.
+        unsafe {
+            self.list()
+                .BeginEvent(PIX_EVENT_ANSI_VERSION, Some(at), size)
+        }
+        if let Some(marks) = &self.d().core.marks {
+            let pass = marks.begin(self.list());
+            self.passes.push((pass, name))
+        }
         timer.and_then(|t| Some((t, self.stamp()?)))
     }
     fn stop(&mut self, started: Option<(u16, u32)>) {
@@ -311,6 +334,11 @@ impl<'r> Commands<'r> {
         {
             self.spans.push((timer, from, to))
         }
+        if let (Some(marks), Some(pass)) = (&self.d().core.marks, self.passes.last()) {
+            marks.end(self.list(), pass.0)
+        }
+        // SAFETY: `start` began the event.
+        unsafe { self.list().EndEvent() }
     }
 
     fn change(&mut self, barriers: &[Barrier]) -> Result<()> {
@@ -557,12 +585,12 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
         };
         self.keep(done)
     }
-    fn copies(self, _: &str, timer: Option<u16>) -> Copies<'r> {
-        let started = self.start(timer);
+    fn copies(mut self, name: &str, timer: Option<u16>) -> Copies<'r> {
+        let started = self.start(name, timer);
         Copies { c: self, started }
     }
-    fn raster(self, desc: &PassDesc) -> Raster<'r> {
-        let started = self.start(desc.timer);
+    fn raster(mut self, desc: &PassDesc) -> Raster<'r> {
+        let started = self.start(desc.name, desc.timer);
         let mut r = Raster {
             c: self,
             started,
@@ -580,8 +608,8 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
         r.c.keep(begun);
         r
     }
-    fn compute(self, _: &str, timer: Option<u16>) -> Compute<'r> {
-        let started = self.start(timer);
+    fn compute(mut self, name: &str, timer: Option<u16>) -> Compute<'r> {
+        let started = self.start(name, timer);
         Compute {
             c: self,
             started,
@@ -593,7 +621,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
         if screen.acquired.swap(true, Ordering::Relaxed) {
             return Err(Error::invalid("a surface is acquired once per submission"));
         }
-        let answer = screen.answer()?;
+        let answer = screen.answer(&self.d().core)?;
         if answer != Acquired::Ready {
             return Ok(answer);
         }
@@ -626,6 +654,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             list: self.lent.list.take().unwrap(),
             fault: self.fault.take(),
             spans: std::mem::take(&mut self.spans),
+            passes: std::mem::take(&mut self.passes),
             tracked: std::mem::take(&mut self.tracked),
             surfaces: std::mem::take(&mut self.surfaces),
             reads: std::mem::take(&mut self.reads),
