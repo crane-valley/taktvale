@@ -1,12 +1,11 @@
-# Explain a build and compare two releases offline
+# Explain a build offline
 
 [Foundation](engine-foundation.md#build-inputs-and-dependents) · [Toolchain and locks](development.md#check-cargo-dependencies) · [Combat witness](combat.md)
 
 Use [build-report](../tools/check/src/bin/build-report/main.rs) to answer three questions.
 Which products might a change affect? Which local packages does each
-bounded product need? What evidence distinguishes two
-builds of the regional server? A source ID, an executable and a world save
-answer different questions. Keep the original binaries, saves, build
+bounded product need? Which files did an executable really come from?
+A source ID, an executable and a world save answer different questions. Keep the original binaries, saves, build
 records and proof outputs.
 
 The report is advisory. It never selects CI jobs, changes a save, admits
@@ -149,7 +148,7 @@ Distinguish these levels of evidence.
 
 | Source of evidence | What to inspect |
 | --- | --- |
-| Declared | Product graph, [build script watches](https://doc.rust-lang.org/cargo/reference/build-scripts.html#change-detection), external requirements and the legacy ordered list. A watch can cover a file the compiler never opened. |
+| Declared | Product graph, [build script watches](https://doc.rust-lang.org/cargo/reference/build-scripts.html#change-detection), external requirements and the digested action sources. A watch can cover a file the compiler never opened. |
 | Compiler and generator records | [Cargo messages](https://doc.rust-lang.org/cargo/reference/external-tools.html#build-script-executed), [dependency files](https://doc.rust-lang.org/cargo/reference/build-cache.html#dep-info-files) and compiler-unit inputs. The binary unit must match the promoted executable by digest. Library inputs include host and target units. |
 | Measured bytes | Hash local inputs, consumed generated files, the executable, SDK and installed files. Review `declared_but_unobserved`, including inactive paths. |
 | Independent controls | Alter one input on a copy. Remove an edge, compare actual outputs or cross-check a separately generated proof record. |
@@ -164,40 +163,28 @@ unsupported layouts require investigation. There is no general file-open
 trace. Linker and SDK internals, ambient configuration and arbitrary
 build-script reads can escape this view.
 
-### Rebuild from measured inputs
+### Reject sources of another game
 
-For the [narrow products](product-boundaries.md), run the following from
-the trusted checkout. Keep `out` and the managed target outside the source.
-Use the same checkout for the inventory and both builds. Add `--release`
-after the binary name to compare release builds.
+Each game is a [package of its own](product-boundaries.md), so Cargo already
+keeps the other game out of a player. A `#[path]` import or an embedded file
+can still cross that line. `audit` compares the measured inputs with the
+folders that a product may read and lists the rest under `forbidden`.
 
 ```bash
 report_build inventory . > "$out/local.json"
 for bin in taktvale-settlement-check taktvale-expedition-check; do
-  report_build isolate . "$bin" > "$out/$bin.json"
+  report_build capture . "$bin" > "$out/$bin.json"
   report_build audit "$out/local.json" "$out/$bin.json"
 done
 ```
 
-`isolate` builds the named binary, checks required and forbidden source
-inputs and copies the measured local files into an empty temporary tree.
-The second build starts with an empty
-target directory. Both builds use the same host tools and frozen registry.
-A difference in source hashes, compilation units or generated payloads
-fails the command.
-The executable digest in the report belongs to the second build. Executable
-byte equality is a separate question.
-
-`audit` checks every file in `isolated_inputs` for a matching hash and a
-path to the product in the inventory. The temporary directory is removed after the check. This is
-an input test for trusted sources. A program could still use an external
-absolute path or access the network. Keep ordinary captures and installed
-kit checks for the other products.
+This is an input test for trusted sources. A program could still use an
+external absolute path or access the network.
 
 ### Generated data, proof and distribution
 
 * `generated` lists consumed outputs relative to each producer's output
-  directory. The common collision rig comes from the action build. The [shader build](../tools/shaders/src/build.rs)
+  directory. The collision rig comes from the build of Emberford. The [shader build](../tools/shaders/src/build.rs)
   of the player adds the generated Rust and the bytecode that the program
   includes. The capture hashes them, every file of the watched shader folders
   and the libraries of the SDK compiler. It does not measure pixels.
@@ -228,45 +215,29 @@ for unexpected axioms and runs the programs. The reader checks the
 retained files without executing them. Other proof suites have declared
 staging edges only.
 
-## Compare two party builds
+## Identities of a build
 
-```bash
-report_build compare "$out/party-a.json" "$out/party-b.json"
-```
-
-Use two `taktvale-party` captures. Check each against its own inventory
-first. Inspect `candidate`, `differences`, `tool_changes`,
-`evidence_gaps` and `follow_up` in the JSON. A successful comparison
-command means the comparison ran. **Every result has
-`can_authorize: false`.** The [room identity](../action/src/online/identity.rs)
-check stays in force. Continue deploying verified matching builds.
+`audit` returns these under `identities`. No result can authorize a peer:
+**every report has `can_authorize: false`.** The
+[room identity](../action/src/online/identity.rs) check stays in force.
+Deploy verified matching builds.
 
 | Identity | Scope |
 | --- | --- |
-| `source` | Existing `ACTION_SOURCE`. Recompute SHA-256 over each little-endian u64 length and file bytes in that revision's [build order](../action/build.rs). Compare the watches, Cargo environment and embedded value. `legacy_source_equal` tests only this part of admission. |
+| `source` | The `ACTION_SOURCE` of the action tools. SHA-256 over the [sources](../action/sources.rs) in byte order of their path. Each one adds the little-endian u64 length and bytes of its path, then those of its content. The capture compares the digest with the watches, the Cargo environment and the value in the executable. |
 | `build`, `binary` | Domain-separated build record and the actual executable hash. A fresh build can differ in generated directory names or other build metadata. |
-| `portable` | Conservative rule and common-content fingerprints for the party server. Include the cooked collision bytes. Keep the mission, commands, clocks and save digest with each replay. |
-| `wire`, `storage` | Separate fingerprints for protocol and persistence implementations. They flag changes for review, including changes within a version. Reader and protocol versions still require their own tests. |
 | `presentation`, `package` | Client-side inputs, cooked client data and shader receipts, and a separate inventory of installed files. Compare the packaged views when assessing camera changes. |
 
-The action suite generates [two wire codecs](wire-schema.md) in
-`$OUT_DIR/frames.rs`. The capture names this file `action/frames.rs`.
-The graph records
-`generated:frames.rs` and the audit checks the build script, definition,
-generator and emitted file. The wire fingerprint includes the schema,
-generator and generated bytes. Older captures have none of these inputs.
-The separate expedition and settlement checks do not compile the codecs.
+The source digest covers the manifests, the lock, the build scripts, `src` and
+`content` of every package in the action workspace and of compound physics.
+Tests stay out. A [test](../action/tests/build_source.rs) compares the list
+with the files that the compiler read for `taktvale-online`. The digest
+includes tooling, so even a harmless edit separates two rooms.
 
-The [offline classifier](../tools/check/src/bin/build-report/region.rs)
-uses a narrow exception for reviewed tooling that is absent from the
-server's compiled units. Mixed inputs remain relevant. Content and
-implementation fingerprints can change even for a harmless edit.
-Missing evidence, unknown generated data, changes of compiler, host,
-flags, features, dependency selection or build recipe require investigation
-(`unknown`). A `match` calls for replay. A `mismatch` keeps the
-pair separate. No result overrides protocol, member, cluster, transport,
-storage or world checks. A released profile still needs a reviewed mapping
-from trusted build records and independent replay evidence.
+Each game generates [its wire codecs](wire-schema.md) in its own
+`$OUT_DIR/frames.rs`. The capture names them `action/expedition/frames.rs` and
+`action/settlement/frames.rs`. The audit checks the build script, definition,
+generator and emitted file. The two checks have no host and no codecs.
 
 ## Review observations
 
@@ -352,7 +323,7 @@ An independent trace printed the boundary, `Game::digest()` and
 zero. The four 3,519-line streams had SHA-256
 `5146d0f56a6c5f50f0777ab2be61f3f72670b5e79c6b5dfe7212c025b2323449`.
 
-A separate test-only harness split the [interrupted publication test](../action/src/frontier/world/handoff/store/tests.rs)
+A separate test-only harness split the [interrupted publication test](../action/expedition/src/frontier/world/handoff/store/tests.rs)
 between three invocations in each OS. Use its `circuit(42, false)`
 fixture and an isolated directory per case. Keep each directory across
 all three invocations.

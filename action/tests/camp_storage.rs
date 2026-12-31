@@ -1,5 +1,3 @@
-#[path = "../src/publication/faults/history.rs"]
-mod history;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -59,28 +57,28 @@ fn fresh() -> Lab {
     Lab(root)
 }
 
-const QUAY: &[u8] = include_bytes!("../examples/copper-quay.json");
+const QUAY: &[u8] = include_bytes!("../settlement/content/copper-quay.json");
 
 fn seed_quay(lab: &Lab, source: &str, world: &str) -> &'static Value {
-    static SEED: OnceLock<(history::Contents, Value)> = OnceLock::new();
+    static SEED: OnceLock<(taktvale_host::publication::faults::Contents, Value)> = OnceLock::new();
     fs::write(lab.0.join(source), QUAY).unwrap();
     let path = lab.0.join(world);
     let mut created = false;
     let (files, init) = SEED.get_or_init(|| {
         let init = lab.run(&["upgrade", "--brief", source, world], "", true);
         created = true;
-        (history::contents(&path), init)
+        (taktvale_host::publication::faults::contents(&path), init)
     });
     if !created {
         files.restore(&path);
-        assert_eq!(history::contents(&path), *files);
+        assert_eq!(taktvale_host::publication::faults::contents(&path), *files);
     }
     init
 }
 
 #[test]
 fn a_brief_can_seed_a_playable_snapshot_without_an_intermediate_plan() {
-    use taktvale_action::camp::brief::Brief;
+    use taktvale_settlement::brief::Brief;
     let lab = fresh();
     let expected = Brief::read(QUAY).unwrap().compose().unwrap();
     let init = seed_quay(&lab, "quay", "world");
@@ -124,7 +122,7 @@ fn check_destination(lab: &Lab, copy: &Value) {
 #[test]
 fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
     let lab = fresh();
-    fs::write(lab.0.join("plan"), taktvale_action::camp::SAMPLE).unwrap();
+    fs::write(lab.0.join("plan"), taktvale_settlement::SAMPLE).unwrap();
     let (upgraded, done) = thread::scope(|scope| {
         let upgrade = scope.spawn(|| lab.run(&["upgrade", "plan", "upgraded"], "", true));
         let copy = cross_seam(&lab);
@@ -151,7 +149,7 @@ fn published_cli_keeps_one_receipt_and_reproduces_transfer_bytes() {
 fn preview_pins_both_source_and_instructions_and_never_edits_the_original() {
     use serde_json::json;
     let lab = fresh();
-    let lodge = include_bytes!("../examples/quay-lodge.json");
+    let lodge = include_bytes!("../settlement/content/quay-lodge.json");
     fs::write(lab.0.join("lodge"), lodge).unwrap();
     let start = seed_quay(&lab, "start", "first");
     let preview = lab.run(&["extend", "first", "lodge"], "", true);

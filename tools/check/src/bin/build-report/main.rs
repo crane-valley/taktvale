@@ -1,8 +1,7 @@
 mod capture;
 mod graph;
-mod isolate;
+mod identity;
 mod package;
-mod region;
 #[cfg(test)]
 mod tests;
 
@@ -25,10 +24,8 @@ build-report dependencies ROOT
 build-report inputs INVENTORY CONSUMER
 build-report impact OLD_INVENTORY NEW_INVENTORY
 build-report capture ROOT BIN [--release] [--online-play] [--kit DIRECTORY]
-build-report isolate ROOT BIN [--release]
 build-report audit INVENTORY CAPTURE
-build-report proof INVENTORY COMBAT_DIRECTORY
-build-report compare OLD_CAPTURE NEW_CAPTURE";
+build-report proof INVENTORY COMBAT_DIRECTORY";
 
 fn hash(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
@@ -156,10 +153,6 @@ fn run(args: &[String]) -> Result<Value> {
             "capture",
             capture::build(&Path::new(root).canonicalize()?, bin, rest)?,
         ),
-        [op, root, bin, rest @ ..] if op == "isolate" => wrap(
-            "capture",
-            isolate::build(&Path::new(root).canonicalize()?, bin, rest)?,
-        ),
         [op, inventory, capture] if op == "audit" => {
             graph::audit(load(inventory, "inventory")?, load(capture, "capture")?)
         }
@@ -167,7 +160,6 @@ fn run(args: &[String]) -> Result<Value> {
             load(inventory, "inventory")?,
             &Path::new(directory).canonicalize()?,
         ),
-        [op, a, b] if op == "compare" => region::compare(load(a, "capture")?, load(b, "capture")?),
         _ => bail!("{USAGE}"),
     }
 }

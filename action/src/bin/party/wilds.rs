@@ -1,5 +1,5 @@
 use super::{File, Path, Read, Result, Value};
-use taktvale_action::wilds::{
+use taktvale_expedition::wilds::{
     MAX_INPUT, Plan,
     network::{self, Broadcast, Follow},
     sleep::{self, Operation},
@@ -19,7 +19,7 @@ pub(super) fn run(args: &[String]) -> Result<Value> {
             use std::io::{self, Write};
             let slots = slots
                 .split(',')
-                .take(taktvale_action::wilds::MAX_PATHS + 1)
+                .take(taktvale_expedition::wilds::MAX_PATHS + 1)
                 .map(str::parse)
                 .collect::<std::result::Result<Vec<u8>, _>>()?;
             let config = Broadcast {

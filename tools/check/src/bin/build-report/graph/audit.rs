@@ -1,21 +1,74 @@
 use super::{capture::Capture, *};
 
-fn required(c: &Capture, graph: &Inventory) -> Result<Vec<(&'static str, &'static str)>> {
-    let (dir, _) = capture::product(&c.product)?;
+struct Generated {
+    recipe: &'static str,
+    path: &'static str,
+    inputs: &'static [&'static str],
+}
+
+const BELLBACK: Generated = Generated {
+    recipe: "generated:bellback.tvcp",
+    path: "action/expedition/bellback.tvcp",
+    inputs: &[
+        "action/expedition/build.rs",
+        "action/expedition/content/bellback.physics.json",
+        "physics/compound/src/cook.rs",
+    ],
+};
+const FRAMES: [(&str, Generated); 2] = [
+    (
+        "action/expedition",
+        Generated {
+            recipe: "generated:expedition/frames.rs",
+            path: "action/expedition/frames.rs",
+            inputs: &[
+                "action/expedition/build.rs",
+                "action/expedition/src/frames.json",
+                "action/host/src/schema.rs",
+            ],
+        },
+    ),
+    (
+        "action/settlement",
+        Generated {
+            recipe: "generated:settlement/frames.rs",
+            path: "action/settlement/frames.rs",
+            inputs: &[
+                "action/host/src/schema.rs",
+                "action/settlement/build.rs",
+                "action/settlement/src/frames.json",
+            ],
+        },
+    ),
+];
+const SHADERS: Generated = Generated {
+    recipe: "generated:shaders",
+    path: "viewer/player/shaders.rs",
+    inputs: &[
+        "render/kit/hlsl/taktvale/draw.hlsli",
+        "tools/shaders/src/build.rs",
+        "viewer/player/build.rs",
+        "viewer/player/shaders/world.hlsl",
+        "viewer/player/src/gpu/layout.rs",
+    ],
+};
+
+fn required(c: &Capture, dir: &str) -> Vec<&'static Generated> {
     let mut required = Vec::new();
-    if dir == "action" || c.compiled.contains_key("action") {
-        required.push(("generated:bellback.tvcp", "action/bellback.tvcp"));
-        if graph.files.contains_key(region::SCHEMA) || region::uses_frames(c) {
-            required.push(("generated:frames.rs", region::FRAMES));
+    if c.compiled.contains_key("action/expedition") {
+        required.push(&BELLBACK);
+    }
+    if c.compiled.contains_key("action/host") {
+        for (game, frames) in &FRAMES {
+            if c.compiled.contains_key(*game) {
+                required.push(frames);
+            }
         }
     }
-    if dir == "action/expedition" {
-        required.push(("generated:bellback.tvcp", "action/expedition/bellback.tvcp"));
-    }
     if c.target == "x86_64-pc-windows-msvc" && dir.starts_with("viewer/") {
-        required.push(("generated:shaders", "viewer/player/shaders.rs"));
+        required.push(&SHADERS);
     }
-    Ok(required)
+    required
 }
 
 fn forbidden(c: &Capture, dir: &str) -> Names {
@@ -47,87 +100,39 @@ fn forbidden(c: &Capture, dir: &str) -> Names {
 
 // Check actual compiler inputs as well as Cargo edges. A path import or an
 // embedded asset can bypass a perfectly clean production package graph.
-pub(crate) fn boundary(c: &Capture, dir: &str) -> (Names, Names) {
-    let mut unwanted = forbidden(c, dir);
-    let mut missing = Names::new();
-    let required: &[&str] = match dir {
-        "action/settlement" => &[
-            "action/src/camp.rs",
-            "action/src/scenario/project/settlement.rs",
-            "action/src/scenario/project/replay.rs",
-        ],
+fn foreign(c: &Capture, dir: &str) -> Names {
+    const RULES: [&str; 3] = ["action/", "formats/", "physics/"];
+    let own: &[&str] = match dir {
         "action/expedition" => &[
-            "action/src/frontier.rs",
-            "action/src/hunt.rs",
-            "action/src/wilds.rs",
-            "action/src/scenario/project/expedition.rs",
-            "action/src/scenario/project/replay.rs",
-            "action/src/hunt/bellback.physics.json",
-            "physics/compound/src/lib.rs",
+            "action/Cargo.",
+            "action/expedition/",
+            "action/replay/",
+            "action/space/",
+            "physics/compound/",
         ],
-        _ => &[],
+        "action/settlement" => &["action/Cargo.", "action/replay/", "action/settlement/"],
+        "viewer/alder-reach" => &[
+            "action/host/",
+            "action/replay/",
+            "action/settlement/",
+            "action/space/",
+        ],
+        "viewer/emberford" => &[
+            "action/expedition/",
+            "action/host/",
+            "action/replay/",
+            "action/space/",
+            "physics/compound/",
+        ],
+        _ => return Names::new(),
     };
-    for &path in required {
-        if !c.inputs.contains_key(path) {
-            missing.insert(path.into());
-        }
-    }
-    let excluded: &[&str] = match dir {
-        "action/settlement" => &[
-            "action/src/frontier",
-            "action/src/hunt",
-            "action/src/space3",
-            "action/src/wilds",
-            "action/src/scenario/project/expedition.rs",
-            "action/src/camp/store",
-            "physics/",
-            "action/bellback.tvcp",
-        ],
-        "action/expedition" => &[
-            "action/src/camp",
-            "action/src/frontier/crew",
-            "action/src/frontier/contact",
-            "action/src/frontier/campaign",
-            "action/src/frontier/world/handoff",
-            "action/src/scenario/project/settlement.rs",
-            "action/src/wilds/network",
-            "action/src/wilds/feed",
-            "action/src/wilds/hike",
-            "action/src/wilds/sleep",
-        ],
-        _ => &[],
-    };
-    if !excluded.is_empty() {
-        for name in c.inputs.keys().chain(c.generated.keys()) {
-            let host = [
-                "action/build.rs",
-                "action/src/schema/",
-                region::FRAMES,
-                "action/src/party",
-                "action/src/bin/",
-                "action/src/artifact",
-                "action/src/project",
-                "action/src/scenario/project/store",
-                "action/src/main.rs",
-                "formats/",
-            ];
-            let mcp = name.starts_with("action/src/mcp") && name != "action/src/mcp/message.rs";
-            if mcp
-                || host
-                    .iter()
-                    .chain(excluded)
-                    .any(|pattern| name.starts_with(pattern))
-            {
-                unwanted.insert(name.clone());
-            }
-        }
-        for owner in c.compiled.keys().chain(c.script_inputs.keys()) {
-            if owner == "action" {
-                unwanted.insert(owner.clone());
-            }
-        }
-    }
-    (missing, unwanted)
+    c.inputs
+        .keys()
+        .chain(c.generated.keys())
+        .filter(|name| RULES.iter().any(|folder| name.starts_with(folder)))
+        .filter(|name| !own.iter().any(|folder| name.starts_with(folder)))
+        .cloned()
+        .collect()
 }
 
 pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
@@ -141,7 +146,7 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
     let mut undeclared = Names::new();
     let mut other_programs = Vec::new();
     let mut stale = Names::new();
-    for (path, hash) in c.inputs.iter().chain(c.isolated_inputs.iter().flatten()) {
+    for (path, hash) in &c.inputs {
         if !owners
             .get(path)
             .is_some_and(|nodes| nodes.contains(&target))
@@ -183,11 +188,13 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
             }
         }
     }
-    let (mut missing, mut forbidden) = boundary(&c, dir);
+    let mut missing = Names::new();
+    let mut forbidden = forbidden(&c, dir);
+    forbidden.extend(foreign(&c, dir));
     for path in [
         "toolchain.lock".to_owned(),
         format!("{dir}/Cargo.toml"),
-        format!("{dir}/Cargo.lock"),
+        format!("{}/Cargo.lock", capture::workspace(dir)),
     ] {
         if !c.inputs.contains_key(&path) {
             missing.insert(path);
@@ -196,31 +203,12 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
     if c.bin_inputs.is_empty() || c.packages.is_empty() {
         missing.insert("compiler evidence".into());
     }
-    if c.product == "taktvale-party" && !region::reliable(&c) {
-        missing.insert("regional evidence".into());
-    }
-    for (recipe, path) in required(&c, &graph)? {
-        let inputs: &[&str] = match recipe {
-            "generated:frames.rs" => &["action/build.rs", region::SCHEMA, region::GENERATOR],
-            "generated:bellback.tvcp" if graph.files.contains_key("action/src/hunt/cook.rs") => &[
-                "action/src/hunt/bellback.physics.json",
-                "action/src/hunt/cook.rs",
-                "physics/compound/src/cook.rs",
-            ],
-            "generated:bellback.tvcp" => &[
-                "action/src/hunt/bellback.physics.json",
-                "action/build.rs",
-                "physics/compound/src/cook.rs",
-            ],
-            "generated:shaders" => &[
-                "render/kit/hlsl/taktvale/draw.hlsli",
-                "tools/shaders/src/build.rs",
-                "viewer/player/build.rs",
-                "viewer/player/shaders/world.hlsl",
-                "viewer/player/src/gpu/layout.rs",
-            ],
-            _ => bail!("Unknown generator {recipe}"),
-        };
+    for &Generated {
+        recipe,
+        path,
+        inputs,
+    } in required(&c, dir)
+    {
         for &input in inputs {
             if !c.inputs.contains_key(input)
                 || !owners.get(input).is_some_and(|set| set.contains(recipe))
@@ -235,21 +223,8 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
         {
             missing.insert(recipe.into());
         }
-        if recipe == "generated:shaders" && !c.sdk.contains_key("dxcompiler.dll") {
+        if recipe == SHADERS.recipe && !c.sdk.contains_key("dxcompiler.dll") {
             missing.insert("shader compiler".into());
-        }
-    }
-    if let Some(staged) = &c.isolated_inputs {
-        isolate::supported(dir)?;
-        for path in staged.keys() {
-            if !c.inputs.contains_key(path) {
-                forbidden.insert(format!("isolation input {path}"));
-            }
-        }
-        for path in c.inputs.keys() {
-            if !staged.contains_key(path) {
-                missing.insert(format!("isolation input {path}"));
-            }
         }
     }
     let unobserved: Vec<_> = owners
@@ -264,8 +239,8 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
         && graph.unmatched_patterns.is_empty();
     Ok(
         json!({"format":1,"ok":ok,"advisory_only":true, "skip_checks":false,"can_authorize":false,
-        "product":c.product,"target":c.target,"identities":region::identities(&c)?,
-        "inputs":c.inputs.len(),"isolated_inputs":c.isolated_inputs.as_ref().map(Files::len),"generated":c.generated.len(), "package":c.kit.as_ref().map(|v|&v["verified_binary"]),
+        "product":c.product,"target":c.target,"identities":identity::of(&c)?,
+        "inputs":c.inputs.len(),"generated":c.generated.len(), "package":c.kit.as_ref().map(|v|&v["verified_binary"]),
         "other_programs":other_programs,"undeclared":undeclared,"stale":stale,"missing":missing,"forbidden":forbidden,
         "unmatched_patterns":graph.unmatched_patterns, "declared_but_unobserved":unobserved}),
     )

@@ -1,6 +1,6 @@
 use super::*;
 use crate::online::Link;
-use taktvale_action::camp::store::session::{Outcome, Role};
+use taktvale_settlement::store::session::{Outcome, Role};
 
 pub(super) fn join(look: Look, addr: &str, seat: &str, smoke: bool) -> Result<()> {
     let (link, camp, count) = Link::start(addr, Role::parse(seat)?)?;

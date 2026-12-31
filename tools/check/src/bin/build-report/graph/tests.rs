@@ -158,47 +158,41 @@ fn recipe_fixture<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Invent
 #[test]
 fn resolving_example_dependencies_only_adds_their_manifests() -> Result<()> {
     let mut graph = Inventory::default();
-    let manifests = ["action/Cargo.toml", "physics/compound/Cargo.toml"];
-    let code = ["action/src/hunt.rs", "physics/compound/src/lib.rs"];
+    let manifests = [
+        "action/expedition/Cargo.toml",
+        "physics/compound/Cargo.toml",
+    ];
+    let code = [
+        "action/expedition/src/hunt.rs",
+        "physics/compound/src/lib.rs",
+    ];
     for path in manifests.into_iter().chain(code) {
         graph.files.insert(path.into(), digest(b"source"));
     }
-    let player = "crate:viewer/alder-reach";
+    let player = "crate:viewer/emberford";
     graph.add(player, &[], &[], &[]);
-    graph.add("checks:viewer/alder-reach", &[], &["crate:action"], &[]);
     graph.add(
-        "crate:action",
-        &["action/"],
+        "checks:viewer/emberford",
+        &[],
+        &["crate:action/expedition"],
+        &[],
+    );
+    graph.add(
+        "crate:action/expedition",
+        &["action/expedition/"],
         &["crate:physics/compound"],
         &[],
     );
     graph.add("crate:physics/compound", &["physics/compound/"], &[], &[]);
-    graph.resolution_manifests(player, "crate:action".into());
+    graph.resolution_manifests(player, "crate:action/expedition".into());
     let owners = graph.owners()?;
     for path in manifests {
         assert!(owners[path].contains(player));
     }
     for path in code {
         assert!(!owners[path].contains(player));
-        assert!(owners[path].contains("checks:viewer/alder-reach"));
+        assert!(owners[path].contains("checks:viewer/emberford"));
     }
-    Ok(())
-}
-
-#[test]
-fn isolated_builds_report_undeclared_resolution_inputs() -> Result<()> {
-    let mut graph = Inventory::default();
-    let file = "action/Cargo.toml";
-    let hash = digest(b"manifest");
-    graph.files.insert(file.into(), hash.clone());
-    graph.add("crate:action/settlement", &[], &[], &[]);
-    let build = capture::Capture {
-        product: "taktvale-settlement-check".into(),
-        isolated_inputs: Some(Files::from([(file.into(), hash)])),
-        ..Default::default()
-    };
-    let result = audit(graph, build)?;
-    assert_eq!(result["undeclared"], json!([file]));
     Ok(())
 }
 
@@ -206,13 +200,19 @@ fn isolated_builds_report_undeclared_resolution_inputs() -> Result<()> {
 fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -> Result<()> {
     let cases = [
         ("checks:tools/check", "docs/workflow-edits.json"),
-        ("checks:tools/check", "action/examples/hearthstead.json"),
+        (
+            "checks:tools/check",
+            "action/settlement/content/hearthstead.json",
+        ),
         (
             "checks:tools/check",
             "viewer/alder-reach/cameras/hearthstead.json",
         ),
         ("workflow:projects", "docs/workflow-edits.json"),
-        ("workflow:projects", "action/examples/hearthstead.json"),
+        (
+            "workflow:projects",
+            "action/settlement/content/hearthstead.json",
+        ),
         (
             "workflow:projects",
             "viewer/alder-reach/cameras/hearthstead.json",
@@ -228,7 +228,10 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
         ),
         ("checks:tools/assets", "action/Cargo.lock"),
         ("checks:tools/assets", "formats/pack/Cargo.lock"),
-        ("checks:formats/pack", "action/examples/alder-reach.json"),
+        (
+            "checks:formats/pack",
+            "action/settlement/content/alder-reach.json",
+        ),
         (
             "checks:formats/pack",
             "viewer/alder-reach/scenes/alder-fair.json",
@@ -255,38 +258,6 @@ fn verification_suites_keep_foreign_inputs_without_adding_them_to_the_player() -
             );
         }
     }
-    Ok(())
-}
-
-#[test]
-fn generated_wire_code_is_only_required_for_products_using_the_suite() -> Result<()> {
-    let graph = recipe_fixture(["action/build.rs", region::SCHEMA, region::GENERATOR])?;
-    let owners = graph.owners()?;
-    for path in ["action/build.rs", region::SCHEMA, region::GENERATOR] {
-        assert!(owners[path].contains("generated:frames.rs"));
-        assert!(owners[path].contains("crate:action"));
-        for product in [
-            "crate:action/settlement",
-            "crate:action/expedition",
-            "crate:action/observer",
-        ] {
-            assert!(!owners[path].contains(product));
-        }
-    }
-    let mut build = capture::Capture {
-        product: "taktvale".into(),
-        ..Default::default()
-    };
-    for path in ["action/build.rs", region::SCHEMA, region::GENERATOR] {
-        build.inputs.insert(path.into(), graph.files[path].clone());
-    }
-    let report = audit(graph, build)?;
-    assert!(
-        report["missing"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("generated:frames.rs"))
-    );
     Ok(())
 }
 
@@ -327,8 +298,8 @@ fn independent_observation_catches_a_missing_edge_and_stale_bytes() -> Result<()
     for path in [
         "toolchain.lock",
         "action/settlement/Cargo.toml",
-        "action/settlement/Cargo.lock",
-        "action/src/settlement_check.rs",
+        "action/Cargo.lock",
+        "action/settlement/src/bin/check.rs",
     ] {
         graph.files.insert(path.into(), String::new());
         build.inputs.insert(path.into(), String::new());
@@ -339,52 +310,13 @@ fn independent_observation_catches_a_missing_edge_and_stale_bytes() -> Result<()
         .push(json!({"target":"taktvale-settlement-check"}));
     build
         .bin_inputs
-        .insert("action/src/settlement_check.rs".into());
+        .insert("action/settlement/src/bin/check.rs".into());
     build.inputs.insert("cooker.rs".into(), "stale".into());
     let report = audit(graph, build)?;
     assert_eq!(report["ok"], false);
     assert_eq!(report["stale"], json!(["cooker.rs"]));
     assert_eq!(report["undeclared"], json!(["cooker.rs"]));
     assert_eq!(report["skip_checks"], false);
-    Ok(())
-}
-
-#[test]
-fn isolation_discloses_missing_stale_and_extra_files() -> Result<()> {
-    let mut graph = fixture();
-    let mut c = capture::Capture {
-        product: "taktvale-settlement-check".into(),
-        ..Default::default()
-    };
-    for path in [
-        "toolchain.lock",
-        "action/settlement/Cargo.toml",
-        "action/settlement/Cargo.lock",
-        "action/src/settlement_check.rs",
-        "action/src/camp.rs",
-        "action/src/scenario/project/settlement.rs",
-        "action/src/scenario/project/replay.rs",
-    ] {
-        graph.files.insert(path.into(), digest(path.as_bytes()));
-        c.inputs.insert(path.into(), digest(path.as_bytes()));
-        graph.add("crate:action/settlement", &[path], &[], &[]);
-    }
-    c.packages
-        .push(json!({"target":"taktvale-settlement-check"}));
-    c.bin_inputs.insert("action/src/settlement_check.rs".into());
-    let mut staged = c.inputs.clone();
-    staged.remove("action/src/camp.rs");
-    staged.insert("toolchain.lock".into(), "stale".into());
-    staged.insert("extra.md".into(), digest(b"extra.md"));
-    c.isolated_inputs = Some(staged);
-    let report = audit(graph, c)?;
-    assert_eq!(report["ok"], false);
-    assert_eq!(
-        report["missing"],
-        json!(["isolation input action/src/camp.rs"])
-    );
-    assert_eq!(report["stale"], json!(["toolchain.lock"]));
-    assert_eq!(report["forbidden"], json!(["isolation input extra.md"]));
     Ok(())
 }
 
@@ -406,128 +338,92 @@ fn older_snapshots_report_missing_roots_but_a_reviewed_graph_rejects_them() -> R
 fn mixed_sources_cannot_hide_a_missing_generator_edge() -> Result<()> {
     let mut graph = Inventory::default();
     let mut build = capture::Capture {
-        product: "taktvale".into(),
+        product: "taktvale-expedition-check".into(),
         ..Default::default()
     };
-    let json = "action/src/hunt/bellback.physics.json";
-    for input in [json, "action/build.rs", "physics/compound/src/cook.rs"] {
+    let json = "action/expedition/content/bellback.physics.json";
+    let script = "action/expedition/build.rs";
+    for input in [json, script, "physics/compound/src/cook.rs"] {
         graph.files.insert(input.into(), digest(b"sample"));
         build.inputs.insert(input.into(), digest(b"sample"));
     }
-    graph.add(
-        "generated:bellback.tvcp",
-        &["action/build.rs", "physics/compound/src/cook.rs"],
-        &[],
-        &[],
-    );
-    graph.add("crate:action", &[json], &["generated:bellback.tvcp"], &[]);
+    build
+        .compiled
+        .insert("action/expedition".into(), Names::new());
+    let cook = "generated:bellback.tvcp";
+    graph.add(cook, &[script, "physics/compound/src/cook.rs"], &[], &[]);
+    graph.add("crate:action/expedition", &[json], &[cook], &[]);
     let result = audit(graph, build)?;
+    assert_eq!(result["undeclared"], json!([format!("{json} -> {cook}")]));
+    Ok(())
+}
+
+#[test]
+fn codecs_are_required_for_each_game_in_a_product_with_a_host() -> Result<()> {
+    let codecs = |product: &str, compiled: &[&str]| -> Result<Vec<String>> {
+        let build = capture::Capture {
+            product: product.into(),
+            compiled: compiled
+                .iter()
+                .map(|dir| (dir.to_string(), Names::new()))
+                .collect(),
+            ..Default::default()
+        };
+        let report = audit(recipe_fixture([])?, build)?;
+        let missing: Vec<String> = serde_json::from_value(report["missing"].clone())?;
+        Ok(missing
+            .into_iter()
+            .filter(|name| name.ends_with("/frames.rs"))
+            .collect())
+    };
+    let (host, trip, camp) = ("action/host", "action/expedition", "action/settlement");
     assert_eq!(
-        result["undeclared"],
-        json!([format!("{json} -> generated:bellback.tvcp")])
+        codecs("taktvale", &[host, trip, camp])?,
+        [
+            "generated:expedition/frames.rs",
+            "generated:settlement/frames.rs"
+        ]
     );
+    assert_eq!(
+        codecs("taktvale-alder", &[host, camp])?,
+        ["generated:settlement/frames.rs"]
+    );
+    assert!(codecs("taktvale-settlement-check", &[camp])?.is_empty());
     Ok(())
 }
 
 #[test]
-fn a_headless_entry_cannot_replace_a_whole_game_or_skip_a_rule() -> Result<()> {
-    let script = "action/src/hunt/cook.rs";
-    let body = "action/src/hunt/bellback.physics.json";
-    let shared = "action/src/scenario/project/replay.rs";
-    let camp = "action/src/camp/economy.rs";
-    let trip = "action/src/frontier/field.rs";
-    let rules = "action/src/hunt/strike.rs";
-    let wildlife = "action/src/wilds/herd.rs";
-    let paths = [
-        script,
-        body,
-        shared,
-        camp,
-        trip,
-        rules,
-        wildlife,
-        "action/build.rs",
-        "action/src/frontier/world/handoff.rs",
-    ];
-    let graph = recipe_fixture(paths)?;
-    let consumers = graph.owners()?;
-    for (name, present, absent) in [
+fn sources_of_another_game_or_a_host_cannot_hide_in_a_product() -> Result<()> {
+    let (camp, trip) = (
+        "action/settlement/src/economy.rs",
+        "action/expedition/src/hunt.rs",
+    );
+    let body = "action/expedition/content/bellback.physics.json";
+    let host = "action/host/src/publication.rs";
+    let suite = "action/src/mcp.rs";
+    let shared = "action/replay/src/replay.rs";
+    let units = "action/space/src/units.rs";
+    let art = "viewer/presentation/art/warden.tvr";
+    for (product, banned) in [
         (
-            "crate:action/settlement",
-            &[shared, camp][..],
-            &[trip, rules, wildlife, script, body][..],
+            "taktvale-settlement-check",
+            &[body, trip, host, units, suite, art][..],
         ),
-        (
-            "crate:action/expedition",
-            &[shared, trip, rules, wildlife, script, body][..],
-            &[
-                camp,
-                "action/build.rs",
-                "action/src/frontier/world/handoff.rs",
-            ][..],
-        ),
-        (
-            "crate:action/observer",
-            &[wildlife][..],
-            &[trip, rules, shared, camp][..],
-        ),
+        ("taktvale-expedition-check", &[camp, host, suite, art]),
+        ("taktvale-alder", &[body, trip, suite]),
+        ("taktvale-emberford", &[camp, suite]),
+        ("taktvale", &[art]),
     ] {
-        for path in present {
-            assert!(consumers[*path].contains(name), "{name} needs {path}");
+        let mut build = capture::Capture {
+            product: product.into(),
+            ..Default::default()
+        };
+        for path in [camp, trip, body, host, suite, shared, units, art] {
+            build.inputs.insert(path.into(), String::new());
         }
-        for path in absent {
-            assert!(
-                !consumers.get(*path).is_some_and(|set| set.contains(name)),
-                "{name} acquired {path}"
-            );
-        }
+        let report = audit(recipe_fixture([])?, build)?;
+        let banned: Names = banned.iter().map(|path| path.to_string()).collect();
+        assert_eq!(report["forbidden"], json!(banned), "{product}");
     }
-    let mut captured = capture::Capture::default();
-    captured
-        .inputs
-        .insert("viewer/presentation/art/warden.tvr".into(), String::new());
-    captured.compiled.insert("action".into(), Names::new());
-    let (missing, unexpected) = boundary(&captured, "action/expedition");
-    assert!(missing.contains("action/src/hunt.rs"));
-    assert!(unexpected.contains("viewer/presentation/art/warden.tvr"));
-    assert!(unexpected.contains("action"));
     Ok(())
-}
-
-#[test]
-fn imported_host_code_cannot_hide_in_a_reader() {
-    for dir in ["action/settlement", "action/expedition"] {
-        let mut c = capture::Capture::default();
-        let mut banned = vec![
-            "action/src/artifact.rs",
-            "action/src/party/client.rs",
-            "action/src/mcp.rs",
-            "action/src/mcp/tools.rs",
-            "action/src/project.rs",
-            "action/src/project/write.rs",
-            "action/src/scenario/project/store.rs",
-            "action/src/bin/host.rs",
-        ];
-        match dir {
-            "action/expedition" => banned.extend([
-                "action/src/frontier/campaign.rs",
-                "action/src/frontier/contact.rs",
-                "action/src/wilds/feed.rs",
-                "action/src/wilds/hike.rs",
-                "action/src/wilds/sleep.rs",
-            ]),
-            _ => banned.push("action/src/camp/store.rs"),
-        }
-        for path in &banned {
-            c.inputs.insert(path.to_string(), String::new());
-        }
-        c.inputs
-            .insert("action/src/mcp/message.rs".into(), String::new());
-        let (_, found) = boundary(&c, dir);
-        assert_eq!(
-            found,
-            banned.into_iter().map(String::from).collect(),
-            "{dir}"
-        );
-    }
 }

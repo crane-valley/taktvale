@@ -51,10 +51,10 @@ jobs:
             echo 'action=true' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-              tests/consumer action/replay action/src/check.rs action/src/protocol.rs action/src/mcp/message.rs action/src/scenario/project \
+              tests/consumer action/Cargo.toml action/Cargo.lock action/replay \
               formats/pack host/history localization client render shell rhi/windows rhi/vulkan rhi/d3d12 \
               tools/conformance tools/hand tools/shaders \
-              viewer/presentation action/src/space3/units.rs \
+              viewer/presentation action/space/src/units.rs \
               tools/check/src/bin/consumer.rs tools/check/src/bin/consumer tools/check/src/bin/artifacts tools/check.sh \
               tools/check/Cargo.toml tools/check/Cargo.lock toolchain.lock .cargo .gitattributes .github/workflows/ci.yml; then
             echo 'consumer=true' >> "$GITHUB_OUTPUT"
@@ -81,7 +81,8 @@ jobs:
               "$RUNNER_TEMP/dco" HEAD^1 HEAD^2
             fi
             if ! git diff --quiet --no-renames HEAD^1 HEAD -- \
-                viewer action/src action/Cargo.toml action/build.rs action/package/data.rs localization physics/compound \
+                viewer action/Cargo.toml action/expedition action/host action/replay action/settlement action/space \
+                action/package/data.rs localization physics/compound \
                 client render shell rhi tools/shaders toolchain.lock .github/workflows/ci.yml; then
               echo 'viewer=true' >> "$GITHUB_OUTPUT"
             fi
@@ -170,11 +171,14 @@ jobs:
         if: steps.scope.outputs.action == 'true'
         working-directory: action
         run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --features online-play --bin taktvale-online --test online_play -- -D warnings
-          cargo test --locked --features online-play
-          cargo test --locked --release
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --lib --bins -- -D warnings
+          cargo clippy --locked --package taktvale-expedition --package taktvale-settlement --all-targets -- -D warnings
+          cargo clippy --locked --features online-play --bin taktvale-online -- -D warnings
+          cargo clippy --locked --features online-play --test online_play --test build_source -- -D warnings
+          cargo test --locked --workspace --features online-play
+          cargo test --locked --workspace --release
 
       - name: Check compound collision and replay fixtures
         if: steps.scope.outputs.action == 'true'
@@ -316,17 +320,17 @@ jobs:
           try {
             rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
             if ((rustc -Vv) -notcontains 'commit-hash: d453bdd8f092d099bc336f0bda4163f809ad18e0') { throw 'Unexpected compiler' }
-            cargo test --locked --no-run
+            cargo test --locked --workspace --no-run
             $release = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
               $ErrorActionPreference = 'Stop'
               $PSNativeCommandUseErrorActionPreference = $true
               [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
               # Cargo writes progress to stderr. Return it as ordinary job output.
-              cargo test --locked --release --no-run 2>&1 | ForEach-Object { "$_" }
+              cargo test --locked --workspace --release --no-run 2>&1 | ForEach-Object { "$_" }
             }
-            cargo test --locked
+            cargo test --locked --workspace
             Receive-Job -Job $release -Wait -ErrorAction Stop
-            cargo test --locked --release
+            cargo test --locked --workspace --release
             if ($null -ne $pull) { Receive-Job -Job $pull -Wait -ErrorAction Stop }
           } finally {
             if ($null -ne $release) { Remove-Job -Job $release -Force }

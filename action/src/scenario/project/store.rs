@@ -1,17 +1,26 @@
 use super::*;
 use crate::{Access, artifact};
 use std::path::Path;
-use taktvale_action::project::{Failure, Report, Request, Target};
+use taktvale_expedition::frontier::crew::Recording;
+use taktvale_host::project::{Failure, Report, Request, Target};
+use taktvale_settlement::Plan;
 
 pub(super) trait Source: Replay {
     type Prefix: Target;
     fn prefix(self, through: u32) -> Result<Self::Prefix, Fault>;
 }
 
-pub(super) fn missing(boundary: u32) -> Fault {
-    Fault {
-        detail: Some(Box::new(json!({"boundary":boundary,"side":"observed"}))),
-        ..Fault::new("prefix_unavailable")
+impl Source for Expedition {
+    type Prefix = Recording;
+    fn prefix(self, through: u32) -> Result<Recording, Fault> {
+        Self::prefix(self, through)
+    }
+}
+
+impl Source for Settlement {
+    type Prefix = Plan;
+    fn prefix(self, through: u32) -> Result<Plan, Fault> {
+        Self::prefix(self, through)
     }
 }
 

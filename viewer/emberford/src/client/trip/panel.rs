@@ -5,10 +5,8 @@ use crate::client::{
     math::*,
     text::Message as M,
 };
-use taktvale_action::{
-    frontier::{Effect, Kind, Stage},
-    hunt::{ADVERSARY, Hunt, Pattern},
-};
+use taktvale_expedition::frontier::{Effect, Kind, Stage};
+use taktvale_expedition::hunt::{ADVERSARY, Hunt, Pattern};
 
 const INK: u32 = 0x0c1b20;
 const PAPER: u32 = 0xfff2d7;

@@ -73,7 +73,7 @@ struct Report {
     artifact: Artifact,
 }
 
-pub use crate::protocol::digest;
+pub use taktvale_replay::digest;
 
 pub fn valid_id(id: &str) -> bool {
     id.len() == 64

@@ -4,7 +4,7 @@ pub use author::brief_schema;
 use super::Fault;
 use serde_json::{Value, json};
 use std::io::Read;
-use taktvale_action::camp::*;
+use taktvale_settlement::*;
 
 fn object(props: Value) -> Value {
     let required: Vec<_> = props.as_object().unwrap().keys().collect();

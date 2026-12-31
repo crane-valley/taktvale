@@ -55,7 +55,9 @@ impl Field {
                 root["$defs"] = schema.as_object_mut().unwrap().remove("$defs").unwrap();
                 schema
             }
-            Document("campaign_outline") => taktvale_action::frontier::campaign::outline::schema(),
+            Document("campaign_outline") => {
+                taktvale_expedition::frontier::campaign::outline::schema()
+            }
             Document("campaign_project") => scenario::frontier::campaign::schema(),
             Document("expedition") => scenario::frontier::save_schema(),
             Document("placement") => scenario::frontier::world::placement_schema(),
@@ -218,7 +220,7 @@ const COMMANDS: &[Command] = &[
         "frontier inspect",
         "Inspect actions and events at a zero-based expedition tick.",
         &[
-            Number("tick", 0, taktvale_action::frontier::MAX_TICKS - 1),
+            Number("tick", 0, taktvale_expedition::frontier::MAX_TICKS - 1),
             Document("mission"),
         ],
         &["mission"],
@@ -227,7 +229,7 @@ const COMMANDS: &[Command] = &[
         "frontier checkpoint",
         "Record an expedition prefix at a boundary before the next command.",
         &[
-            Number("tick", 0, taktvale_action::frontier::MAX_TICKS),
+            Number("tick", 0, taktvale_expedition::frontier::MAX_TICKS),
             Document("mission"),
         ],
         &["mission"],
@@ -236,7 +238,7 @@ const COMMANDS: &[Command] = &[
         "frontier explain",
         "Explain hit windows, damage and dodge attempts at a recorded expedition boundary.",
         &[
-            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Number("boundary", 1, taktvale_expedition::frontier::MAX_TICKS),
             Document("expedition"),
         ],
         &[],
@@ -245,7 +247,7 @@ const COMMANDS: &[Command] = &[
         "frontier evade",
         "Try a dodge at each possible input for a recorded hit. Return the fewest verified button changes among these trials and a replay prefix through that attack for slot 0 to 3.",
         &[
-            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Number("boundary", 1, taktvale_expedition::frontier::MAX_TICKS),
             Number("slot", 0, 3),
             Document("expedition"),
         ],
@@ -255,7 +257,7 @@ const COMMANDS: &[Command] = &[
         "frontier profile",
         "Explain a recorded combat boundary with up to 17 measured inspection steps.",
         &[
-            Number("boundary", 1, taktvale_action::frontier::MAX_TICKS),
+            Number("boundary", 1, taktvale_expedition::frontier::MAX_TICKS),
             Document("expedition"),
         ],
         &[],
@@ -283,7 +285,7 @@ const COMMANDS: &[Command] = &[
         "Verify regional ownership and a transfer receipt at a recorded boundary. Defaults to the end.",
         &[
             Document("world_save"),
-            Number("boundary", 0, taktvale_action::frontier::MAX_TICKS),
+            Number("boundary", 0, taktvale_expedition::frontier::MAX_TICKS),
         ],
         &["boundary"],
     ),
@@ -292,7 +294,7 @@ const COMMANDS: &[Command] = &[
         "Verify a world save and advance to a local expedition boundary or finish the route.",
         &[
             Document("world_save"),
-            Number("boundary", 0, taktvale_action::frontier::MAX_TICKS),
+            Number("boundary", 0, taktvale_expedition::frontier::MAX_TICKS),
         ],
         &["boundary"],
     ),
@@ -360,7 +362,7 @@ const COMMANDS: &[Command] = &[
         "camp inspect",
         "Inspect state, receipts and chunk activation around one zero-based input.",
         &[
-            Number("index", 0, taktvale_action::camp::MAX_ACTIONS as u32 - 1),
+            Number("index", 0, taktvale_settlement::MAX_ACTIONS as u32 - 1),
             Document("plan"),
         ],
         &["plan"],
@@ -387,7 +389,7 @@ const COMMANDS: &[Command] = &[
         "hunt inspect",
         "Explain hits and misses at a zero-based tick, including attack samples and zones.",
         &[
-            Number("tick", 0, taktvale_action::hunt::MAX_TICKS - 1),
+            Number("tick", 0, taktvale_expedition::hunt::MAX_TICKS - 1),
             Document("encounter"),
         ],
         &["encounter"],
@@ -432,7 +434,7 @@ const COMMANDS: &[Command] = &[
         "room3 inspect",
         "Inspect capsule motion, blocking geometry and events at a zero-based tick.",
         &[
-            Number("tick", 0, taktvale_action::room3::MAX_TICKS as u32 - 1),
+            Number("tick", 0, taktvale_space::room3::MAX_TICKS as u32 - 1),
             Document("scene"),
         ],
         &["scene"],
@@ -576,12 +578,12 @@ pub fn help() -> Value {
         "games": {
             "frontier": {
                 "title": "Emberford", "project": "emberford",
-                "source": "mission", "file": "action/examples/emberford.json",
+                "source": "mission", "file": "action/expedition/content/emberford.json",
                 "sample_matches_file":true,"get":"taktvale --read-only project source emberford"
             },
             "camp": {
                 "title": "Alder Reach", "project": "alder-reach",
-                "source": "brief", "file": "action/examples/hearthstead.json",
+                "source": "brief", "file": "action/settlement/content/hearthstead.json",
                 "sample_matches_file":false,"get":"taktvale --read-only project source alder-reach"
             },
             "hunt": {"title": "Bellback"},
@@ -691,7 +693,7 @@ impl Command {
             schema["if"] =
                 json!({"properties":{"request":{"properties":{"game":{"const":"alder-reach"}}}}});
             schema["then"] =
-                json!({"properties":{"boundary":{"maximum":taktvale_action::camp::MAX_ACTIONS}}});
+                json!({"properties":{"boundary":{"maximum":taktvale_settlement::MAX_ACTIONS}}});
         }
         share_weapons(&mut schema);
         json!({"name":self.name(),"description":self.description,"inputSchema":schema,

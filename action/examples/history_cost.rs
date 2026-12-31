@@ -1,7 +1,7 @@
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{env, fs::File, hint::black_box, io::Read, time::Instant};
-use taktvale_action::frontier::{Commands, Events, Game, MAX_BYTES, Mission, SAMPLE};
+use taktvale_expedition::frontier::{Commands, Events, Game, MAX_BYTES, Mission, SAMPLE};
 
 type Row = (u32, Commands, Events);
 const DOMAIN: &[u8] = b"taktvale-frontier-input-events-1";

@@ -14,6 +14,15 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const TRACE: &[u8] = include_bytes!("../tests/crossfire.trace.json");
 const TARGET: &str = env!("ACTION_TARGET");
+const LOCAL: [&str; 7] = [
+    "taktvale-action",
+    "taktvale-compound",
+    "taktvale-expedition",
+    "taktvale-host",
+    "taktvale-replay",
+    "taktvale-settlement",
+    "taktvale-space",
+];
 const EXE: &str = if cfg!(windows) {
     "taktvale.exe"
 } else {
@@ -129,9 +138,10 @@ fn licenses(stage: &Path, metadata: &Value) -> Result<()> {
     fs::create_dir(&licenses)?;
     for package in metadata["packages"].as_array().ok_or("Missing packages")? {
         if package["source"].is_null() {
-            if package["name"] != env!("CARGO_PKG_NAME")
-                && !(package["name"] == "taktvale-compound" && package["license"] == "Apache-2.0")
-            {
+            let known = package["name"]
+                .as_str()
+                .is_some_and(|name| LOCAL.contains(&name));
+            if !known || package["license"] != "Apache-2.0" {
                 return Err("Review new workspace dependencies".into());
             }
             continue;

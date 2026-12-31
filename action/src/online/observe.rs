@@ -1,5 +1,4 @@
 use super::{Game, Identity, addresses, invalid, report, transport};
-use crate::replication::{self, Receiver, Sample, Subscription, Update, View};
 use serde::Serialize;
 use serde_json::json;
 use std::{
@@ -7,6 +6,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+use taktvale_host::replication::{self, Receiver, Sample, Subscription, Update, View};
 
 const REPLY: Duration = Duration::from_secs(30);
 
@@ -35,11 +35,11 @@ impl Observer {
         let id = Identity::read(dir)?;
         let seat = id.observer()?;
         let game = id.game();
-        let projection = match game {
-            Game::Emberford => replication::Game::Emberford,
-            Game::Alder | Game::Race => replication::Game::Alder,
+        let scope = match game {
+            Game::Emberford => &taktvale_expedition::observe::SCOPE,
+            Game::Alder | Game::Race => &taktvale_settlement::observe::SCOPE,
         };
-        let sub = Subscription::new(projection, seat, budget)?;
+        let sub = Subscription::new(scope, seat, budget)?;
         let mut remote = transport::prepare(&id, &addresses(endpoint)?, relayed)?;
         transport::ready(&mut remote)?;
         let setup = remote.sock.wire().bytes;

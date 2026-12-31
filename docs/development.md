@@ -60,7 +60,7 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/check.sh quick` | Formatting, Clippy, [comments](#source-comments), contact, dependency rejection, stale lock regression and a live Linux pipe control |
 | `tools/check.sh consumer portable` | [Build an independent client at the current Git commit](external-consumer.md) and verify input and restart |
 | `tools/check.sh locks [--frozen]` | [Resolve the independent Cargo roots](#check-cargo-dependencies) |
-| `tools/check.sh build-report ...` | [Inventory, capture and compare builds](build-evidence.md) |
+| `tools/check.sh build-report ...` | [Inventory, capture and audit builds](build-evidence.md) |
 | `cargo test --manifest-path render/Cargo.toml` | [Rendering layers](#check-the-rendering-layers) without a GPU |
 | `tools/check.sh localize ...` | [Export translation work, render grammar and page previews, and validate catalogs](game-localization.md#translate-with-a-coding-agent) |
 | `tools/check.sh workflow portable NEW_DIRECTORY [--edits FILE]` | [Edit, replay, recover and undo on two projects](project-workflow.md). Run `workflow kits` on Windows x64 for the eight reference installations or [verify your own edits](project-workflow.md#verify-your-own-edits) with three installations per selected game. |
@@ -95,7 +95,7 @@ bash tools/check.sh locks
 bash tools/check.sh locks --frozen
 ```
 
-The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#manifest-options) for each independent lockfile. For the [isolated products](product-boundaries.md) and the [project workflow](project-workflow.md), it checks the exact set of local production and build packages, including transitive path dependencies. The Linux host resolves both native Linux and Windows MSVC targets. Build tools follow the host. Other roots use display depth zero, which still resolves dependencies. This catches a change in a path dependency that invalidates a different, untouched consumer. It builds no players. The two host libraries use the verification package's lock and must be selectable from that graph. A missing cached dependency can also fail a frozen check. Inspect Cargo's diagnostic before changing a lock.
+The [checker](../tools/check/src/locks.rs) runs [Cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#manifest-options) for each independent lockfile. For the [bounded products](product-boundaries.md) and the [project workflow](project-workflow.md), it checks the exact set of local production and build packages, including transitive path dependencies. It resolves the rule crates of the action workspace separately and the action tools with and without `online-play`. No product may enable the `faults` of the [host library](../action/host/Cargo.toml). The Linux host resolves both native Linux and Windows MSVC targets. Build tools follow the host. Other roots use display depth zero, which still resolves dependencies. This catches a change in a path dependency that invalidates a different, untouched consumer. It builds no players. The two host libraries use the verification package's lock and must be selectable from that graph. A missing cached dependency can also fail a frozen check. Inspect Cargo's diagnostic before changing a lock.
 
 In a native checkout, inspect a failing root with the same toolchain. For example, with a populated Windows cache run the following commands.
 
@@ -108,7 +108,7 @@ For an intended dependency change, update each affected consumer with `cargo tre
 
 The existing Linux `ci` command compares the proposed merge's tracked Cargo manifests and lockfiles with the reviewed inventory. On a pull request it resolves all roots when a manifest, lock, Cargo configuration, toolchain selection, checker or verification workflow changes. It uses both sides of renames. Scheduled and manual verification resolve all roots. Documentation-only pull requests keep the fast path. The local command uses the reviewed list so it also works on source snapshots without a usable Git index.
 
-The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for the standalone checks, observer, view library, procedural materials, both encounter roots and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
+The same Linux job runs [focused tests](../tools/check/src/locks/products.rs) for both games without a host, the host library, view library, procedural materials and the [game text compiler](game-localization.md). The localization suite enables layout, builds and runs both catalog combinations and compares generated grammar with offline previews. It selects suites by direct or shared source changes and runs the full list on lock inputs or full verification. The `locks` command itself only checks resolution.
 
 An unrelated lockfile refresh still checks all dependency trees. Desktop
 checks stay local.
@@ -179,7 +179,7 @@ The [external consumer](external-consumer.md) runs on Linux and Windows when its
 
 The [portable action suite](action.md#reproduce-the-checks) runs in debug and release on Linux and Windows when a pull request touches `action/`, `physics/compound/`, `.github/workflows/ci.yml`, `toolchain.lock` or `.gitattributes`. Scheduled and manual runs include it too. Windows runs only after Linux succeeds. The standalone sample has its own [build instructions](action.md#run-and-inspect).
 
-Windows CI disables [incremental compilation](https://doc.rust-lang.org/cargo/reference/profiles.html#incremental) on the disposable runner. To reproduce the full native suite, run `cargo test --locked` followed by `cargo test --locked --release` in `action/`. The two profiles never run socket tests at the same time.
+Windows CI disables [incremental compilation](https://doc.rust-lang.org/cargo/reference/profiles.html#incremental) on the disposable runner. To reproduce the full native suite, run `cargo test --locked --workspace` followed by `cargo test --locked --workspace --release` in `action/`. The two profiles never run socket tests at the same time.
 
 During the debug tests, an [idle-priority](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities#priority-class) [`--no-run` build](https://doc.rust-lang.org/cargo/commands/cargo-test.html#test-options) compiles the release tests. They run after the debug tests.
 

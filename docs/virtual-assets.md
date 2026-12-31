@@ -108,7 +108,7 @@ Use clean directories on each platform. With the CLI example as a
 template, register these raw inputs and write three version 1 descriptions
 with empty settings. The two client IDs deliberately share bytes to
 exercise deduplication. Preserve the original line endings of the
-[mission](../action/examples/emberford.json).
+[mission](../action/expedition/content/emberford.json).
 
 | UUID | Type | Source | Dependencies |
 | --- | --- | --- | --- |

@@ -41,7 +41,7 @@ fn prefix_and_complete_replay_match_the_suite() {
 #[test]
 fn reports_the_first_changed_input() {
     let mut plan: Value =
-        serde_json::from_str(include_str!("../../examples/alder-reach.json")).unwrap();
+        serde_json::from_str(include_str!("../content/alder-reach.json")).unwrap();
     plan["inputs"] = json!([{"advance":2},{"advance":1},{"advance":3}]);
     let mut pair =
         json!({"version":1,"game":"alder-reach","observed":{"plan":plan},"expected":{"plan":plan}});

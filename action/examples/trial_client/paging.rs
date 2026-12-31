@@ -1,7 +1,5 @@
 #[path = "../../src/mcp/limits.rs"]
 mod limits;
-#[path = "../../src/mcp/message.rs"]
-mod message;
 
 pub use limits::MAX_FRAME;
 use limits::{MAX_DOCUMENT, PAGE_BYTES};
@@ -11,12 +9,13 @@ use std::{
     collections::BTreeSet,
     io::{BufRead, Read},
 };
+use taktvale_replay::Unique;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MAX_CATALOG_PAGES: usize = 32;
 
 pub fn decode(bytes: &[u8]) -> Result<Value> {
-    Ok(serde_json::from_slice::<message::Unique>(bytes)?.0)
+    Ok(serde_json::from_slice::<Unique>(bytes)?.0)
 }
 
 pub fn read(reader: &mut impl BufRead, id: u32) -> Result<Value> {

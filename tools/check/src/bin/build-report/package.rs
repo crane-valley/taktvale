@@ -152,12 +152,7 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                     && room["wire"] == 1
                     && room["routes"] == json!(["direct", "relay"])
                     && room["games"] == json!(["emberford", "alder", "race"])
-                    && room["source"]
-                        == build
-                            .action
-                            .as_ref()
-                            .context("Missing room identity")?
-                            .source,
+                    && room["source"] == identity::source(root)?,
                 "Stale online room capabilities"
             );
             if dedicated {
@@ -231,12 +226,7 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                 && metadata["profile"] == "release"
                 && metadata["binary_sha256"] == build.binary
                 && metadata["compiler"] == build.compiler.lines().next().unwrap()
-                && metadata["source"]
-                    == build
-                        .action
-                        .as_ref()
-                        .context("Missing source identity")?
-                        .source,
+                && metadata["source"] == identity::source(root)?,
             "Wrong action package provenance"
         );
         ensure!(

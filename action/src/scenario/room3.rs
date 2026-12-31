@@ -2,12 +2,10 @@ use super::{Fault, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use taktvale_action::{
-    room3::{
-        Events, MAX_BEACONS, MAX_BYTES, MAX_LEGS, MAX_TICKS, Reject, Room, SAMPLE, Scene, State,
-    },
-    space3::{Axis, Input, LIMIT, LocalTick, MAX_BOXES, Position, TickSpan, WorldTick},
+use taktvale_space::room3::{
+    Events, MAX_BEACONS, MAX_BYTES, MAX_LEGS, MAX_TICKS, Reject, Room, SAMPLE, Scene, State,
 };
+use taktvale_space::{Axis, Input, LIMIT, LocalTick, MAX_BOXES, Position, TickSpan, WorldTick};
 
 pub fn coordinate() -> Value {
     json!({"type":"integer","minimum":-LIMIT,"maximum":LIMIT-1})

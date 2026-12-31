@@ -1,11 +1,9 @@
 use super::{Fault, Read, Value, exit, integer, json, list, save_schema, shape};
-use taktvale_action::{
-    frontier::{
-        Journal, MAX_TICKS, Mission, SAMPLE,
-        world::{MAX_WORLD_SAVE, WorldJournal, WorldSave},
-    },
-    space3::{Position, REGION, WorldAnchor, WorldTick},
+use taktvale_expedition::frontier::{
+    Journal, MAX_TICKS, Mission, SAMPLE,
+    world::{MAX_WORLD_SAVE, WorldJournal, WorldSave},
 };
+use taktvale_space::{Position, REGION, WorldAnchor, WorldTick};
 
 fn anchor_schema() -> Value {
     let axis = integer(i64::from(i32::MIN), i64::from(i32::MAX));

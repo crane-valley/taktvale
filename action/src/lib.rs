@@ -1,25 +1,9 @@
-mod admission;
-mod binary;
-pub mod camp;
-mod frames {
-    include!(concat!(env!("OUT_DIR"), "/frames.rs"));
-}
-pub mod frontier;
-pub mod hunt;
-mod jobs;
-pub mod navigation;
+pub mod freight;
 #[cfg(feature = "online-play")]
 pub mod online;
-pub mod party;
 pub mod prediction;
-pub mod project;
-mod publication;
-pub mod replication;
-pub mod room3;
 mod save;
 pub mod session;
-pub mod space3;
-pub mod wilds;
 pub mod wire;
 pub mod world;
 pub use save::{LoadError, SAVE_BYTES};
@@ -125,8 +109,7 @@ pub struct Frame {
     pub after: Arena,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     InvalidSpawn,
     StaleId,
@@ -135,6 +118,20 @@ pub enum Error {
     Busy,
     TickLimit,
     CandidateLimit,
+}
+
+impl Error {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::InvalidSpawn => "invalid_spawn",
+            Self::StaleId => "stale_id",
+            Self::EnemyControlled => "enemy_controlled",
+            Self::DuplicateCommand => "duplicate_command",
+            Self::Busy => "busy",
+            Self::TickLimit => "tick_limit",
+            Self::CandidateLimit => "candidate_limit",
+        }
+    }
 }
 
 impl Default for Arena {

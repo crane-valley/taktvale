@@ -1,8 +1,7 @@
 use super::*;
-use taktvale_action::{
-    online::Observer,
-    replication::{Game, Kind, Source, Subscription, Update},
-};
+use taktvale_action::online::Observer;
+use taktvale_host::replication::{Kind, Subscription, Update};
+use taktvale_settlement::observe::Snapshot;
 
 fn provision(game: &str, seats: &str) -> Scratch {
     let root = Scratch::new();
@@ -184,8 +183,10 @@ fn a_relayed_observer_neither_starts_a_race_nor_occupies_a_builder_slot() -> io:
     let expected = {
         let store = Store::open(&root.0.join("world/race"))?;
         assert_eq!(store.tip(), failed["tip"]);
-        Subscription::new(Game::Alder, 2, 256)?
-            .project(Source::Alder(store.camp(), store.cursor()))?
+        Subscription::new(&taktvale_settlement::observe::SCOPE, 2, 256)?.project(&Snapshot {
+            camp: store.camp(),
+            cursor: store.cursor(),
+        })?
     };
     let mut room = root.start("resume", false, &[]);
     let mut reader = watch(&root, &room, 2, 256)?;
@@ -266,7 +267,7 @@ fn a_relayed_expedition_publishes_committed_views_without_changing_the_replay() 
     }
     assert_eq!(log.boundary(), 42);
     let view =
-        Subscription::new(Game::Emberford, 1, 512)?.project(Source::Emberford(log.game()))?;
+        Subscription::new(&taktvale_expedition::observe::SCOPE, 1, 512)?.project(log.game())?;
     assert_eq!(view.phase, reader.view().phase);
     assert_eq!(view.actors, reader.view().actors);
     Ok(())

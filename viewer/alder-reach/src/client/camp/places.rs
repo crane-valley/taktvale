@@ -2,7 +2,7 @@ use crate::{
     director::Anchors,
     math::{V, Y, Z},
 };
-use taktvale_action::camp::{Camp, Cell};
+use taktvale_settlement::{Camp, Cell};
 
 pub fn position([x, z]: Cell) -> V {
     on((f32::from(x) - 256.) * 0.25, (f32::from(z) - 256.) * 0.25)

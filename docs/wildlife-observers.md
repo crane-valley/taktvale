@@ -18,7 +18,7 @@ directory. No GPU or editor is needed.
 cargo build --locked --manifest-path action/Cargo.toml --release --bin taktvale-party
 $Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'action/target' }
 $Party = (Resolve-Path (Join-Path $Target 'release/taktvale-party.exe')).Path
-$Plan = (Resolve-Path 'action/examples/ridgewater.json').Path
+$Plan = (Resolve-Path 'action/expedition/content/ridgewater.json').Path
 $Valley = Join-Path $PWD 'Valley'
 $Start = & $Party wilds $Plan save 0 $Valley | ConvertFrom-Json
 if (!$Start.ok) { throw 'Use a new private directory' }
@@ -70,10 +70,10 @@ the 64 lowercase hexadecimal characters from the first command for
 Start both followers in other processes during the 30 second lobby.
 
 ```text
-taktvale-party wilds action/examples/ridgewater.json save 0 Meadow
-taktvale-party wilds action/examples/ridgewater.json broadcast TIP 205 Meadow 0 3,0
-taktvale-party wilds action/examples/ridgewater.json follow TIP PORT 3 --track 4
-taktvale-party wilds action/examples/ridgewater.json follow TIP PORT 0 --track 2148008960 --forget-after 6
+taktvale-party wilds action/expedition/content/ridgewater.json save 0 Meadow
+taktvale-party wilds action/expedition/content/ridgewater.json broadcast TIP 205 Meadow 0 3,0
+taktvale-party wilds action/expedition/content/ridgewater.json follow TIP PORT 3 --track 4
+taktvale-party wilds action/expedition/content/ridgewater.json follow TIP PORT 0 --track 2148008960 --forget-after 6
 ```
 
 Choose one to 32 distinct zero-based traveler slots in the plan.
@@ -107,8 +107,8 @@ regardless of connection order.
 
 ## Protocol and limits
 
-Use only trusted local processes. The [host](../action/src/wilds/network/server.rs)
-and [follower](../action/src/wilds/network/client.rs) use IPv4 loopback.
+Use only trusted local processes. The [host](../action/expedition/src/wilds/network/server.rs)
+and [follower](../action/expedition/src/wilds/network/client.rs) use IPv4 loopback.
 Plan IDs, checksums and tips catch mistakes. They provide no peer
 authentication, permission checks or confidentiality. A local participant
 can stall or cancel a run. The private save lock covers the lobby,
@@ -145,7 +145,7 @@ end. The next view only needs repair if it is a delta.
 
 ```text
 cargo test --locked --manifest-path action/Cargo.toml --test wildlife_observers
-cargo test --locked --manifest-path action/Cargo.toml --lib wilds::network::
+cargo test --locked --manifest-path action/expedition/Cargo.toml --features host --lib wilds::network::
 cargo run --locked --release --manifest-path action/Cargo.toml --example measure_observers -- NewResults
 ```
 

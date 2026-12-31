@@ -118,8 +118,8 @@ Reopen and inspect the host directory for the committed boundary.
 
 [Process tests](../action/tests/placed_hosts.rs) cover the four-seat
 lab, rejoin, extension, retries, a plain save and invalid envelopes.
-[Storage tests](../action/src/frontier/crew/store/tests.rs) interrupt a
+[Storage tests](../action/expedition/src/frontier/crew/store/tests.rs) interrupt a
 placed host before selection, after selection and after sending a turn,
-then recover and reconnect a guest. [Network tests](../action/src/frontier/crew/tests.rs)
+then recover and reconnect a guest. [Network tests](../action/expedition/src/frontier/crew/tests.rs)
 reject a different anchor, first tick and unplaced identity. These checks do not measure LAN latency,
 authenticate players or simulate a power cut.

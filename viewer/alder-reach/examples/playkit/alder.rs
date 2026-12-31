@@ -100,7 +100,7 @@ exit /b 1
 pub(super) fn install(root: &Path, dir: &Path, source: Option<&Source>) -> Result<Value> {
     let example = source.is_none();
     let sample = Source {
-        brief: root.join("action/examples/hearthstead.json"),
+        brief: root.join("action/settlement/content/hearthstead.json"),
         cameras: root.join("viewer/alder-reach/cameras/hearthstead.json"),
     };
     let source = source.unwrap_or(&sample);

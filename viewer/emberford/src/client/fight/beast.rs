@@ -1,7 +1,7 @@
 use super::{aim, units};
 use crate::client::{math::*, mesh::*, rig::Draw};
 use std::f32::consts::PI;
-use taktvale_action::hunt::{Hunt, Pattern};
+use taktvale_expedition::hunt::{Hunt, Pattern};
 
 #[derive(Default, Debug, Clone, Copy)]
 struct Motion {

@@ -6,14 +6,12 @@ use super::{
     Command, File, Guests, Instant, Path, Read, Result, Session, Stdio, Value, env, fs, json,
     period, thread, write_new,
 };
-use taktvale_action::{
-    frontier::{
-        MAX_BYTES, Mission, SAMPLE,
-        crew::{Guest, Host, Log, Recording},
-        world::MAX_WORLD_SAVE,
-    },
-    party::LOBBY_BUDGET,
+use taktvale_expedition::frontier::{
+    MAX_BYTES, Mission, SAMPLE,
+    crew::{Guest, Host, Log, Recording},
+    world::MAX_WORLD_SAVE,
 };
+use taktvale_host::socket::LOBBY_BUDGET;
 
 fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![];
@@ -172,7 +170,7 @@ fn serve(session: Session<'_>, gap: Option<Gap>, log: Log, observe: Option<u16>)
     if let Some(port) = observe {
         eprintln!(
             "Observations open on 127.0.0.1:{}",
-            host.enable_observations(port, taktvale_action::replication::DEFAULT_GRACE)?
+            host.enable_observations(port, taktvale_host::replication::DEFAULT_GRACE)?
         );
     }
     let start_record = host.log().recording()?;

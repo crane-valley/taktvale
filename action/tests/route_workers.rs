@@ -1,12 +1,10 @@
 use serde_json::Value;
 use std::process::Command;
-use taktvale_action::{
-    navigation::{
-        Budget, Nav, Request, RequestId, Revision, SearchStatus, TileId, TileSeed,
-        jobs::{self, Delivery},
-    },
-    space3::{METRE, Point},
+use taktvale_space::navigation::{
+    Budget, Nav, Request, RequestId, Revision, SearchStatus, TileId, TileSeed,
+    jobs::{self, Delivery},
 };
+use taktvale_space::{METRE, Point};
 
 fn graph() -> Nav {
     let tiles = [-1, 0].map(|x| TileSeed {
@@ -125,10 +123,10 @@ fn cli(stage: &str, workers: &str, mode: &str, success: bool) -> Value {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args([
             "route",
-            "examples/log-crossing.json",
+            "space/content/log-crossing.json",
             stage,
             "group",
-            "examples/trail-parties.json",
+            "space/content/trail-parties.json",
             workers,
             mode,
         ])
@@ -145,7 +143,7 @@ fn group_cli_matches_the_original_query_across_all_five_stages() {
     for stage in ["0", "1", "2", "3", "4"] {
         let result = Command::new(env!("CARGO_BIN_EXE_taktvale-party"))
             .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .args(["route", "examples/log-crossing.json", stage])
+            .args(["route", "space/content/log-crossing.json", stage])
             .output()
             .unwrap();
         assert!(result.status.success());

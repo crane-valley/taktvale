@@ -6,14 +6,14 @@ No rendering result enters the simulation. All gameplay quantities use integers.
 
 ## Reproduce the route
 
-From `action`, use the Rust CLI to replay the [editable scene](../action/examples/lantern-tor.json)
+From `action`, use the Rust CLI to replay the [editable scene](../action/space/content/lantern-tor.json)
 and inspect the first wall hit.
 
 ```sh
 cargo run --locked --release --bin taktvale -- room3 run --sample
 cargo run --locked --release --bin taktvale -- room3 inspect 134 --sample
 cargo run --locked --release --bin taktvale -- room3 schema
-cargo run --locked --release --bin taktvale -- room3 run < examples/lantern-tor.json
+cargo run --locked --release --bin taktvale -- room3 run < space/content/lantern-tor.json
 ```
 
 The player starts on a high terrace. The route crosses a low step at tick 28
@@ -135,7 +135,7 @@ Debug and release on Windows and Linux x64 produced the same route digest
 Concatenating the run response and inspections at 28, 134, 142, 152, 270 and
 305, each with a trailing LF, gave SHA-256
 `bd01f99a981403205d61e9e0dbaa89c2cf86ba060233c4d1fed63b4b702abb2a`.
-The [motion tests](../action/src/space3/tests.rs) independently check initial
+The [motion tests](../action/space/src/tests.rs) independently check initial
 overlap on 2,400 seeded draws and compare legal starts to unit-by-unit
 motion. Other tests cover overflow, rounded edges, ceiling clearance, steps,
 corner ties, thin walls, death-plane returns and changed routes. The tests

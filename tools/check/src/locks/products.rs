@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 pub(super) struct Policy {
     local: &'static [&'static str],
     windows: &'static [&'static str],
+    pub(super) features: &'static [&'static str],
     player: bool,
 }
 
@@ -20,37 +21,68 @@ const NATIVE: [&str; 9] = [
     "taktvale-windows",
 ];
 
-pub(super) fn policy(dir: &str) -> Option<Policy> {
+const ONLINE: &[&str] = &["online-play"];
+
+pub(super) fn policies(dir: &str) -> Vec<Policy> {
     let local: &'static [&str] = match dir {
-        "action" => &["taktvale-action", "taktvale-compound"],
-        "action/settlement" => &["taktvale-settlement-check"],
-        "action/expedition" => &["taktvale-expedition-check", "taktvale-compound"],
-        "action/observer" => &["taktvale-observer"],
+        "action" => &[
+            "taktvale-action",
+            "taktvale-compound",
+            "taktvale-expedition",
+            "taktvale-host",
+            "taktvale-replay",
+            "taktvale-settlement",
+            "taktvale-space",
+        ],
+        "action/expedition" => &[
+            "taktvale-compound",
+            "taktvale-expedition",
+            "taktvale-replay",
+            "taktvale-space",
+        ],
+        "action/host" => &["taktvale-host"],
         "action/replay" => &["taktvale-replay"],
+        "action/settlement" => &["taktvale-replay", "taktvale-settlement"],
+        "action/space" => &["taktvale-space"],
         "formats/pack" => &["taktvale-pack"],
         "viewer/alder-reach" => &[
             "taktvale-alder",
-            "taktvale-action",
-            "taktvale-compound",
+            "taktvale-host",
             "taktvale-localization",
+            "taktvale-replay",
+            "taktvale-settlement",
             "taktvale-view",
         ],
         "viewer/emberford" => &["taktvale-emberford", "taktvale-localization"],
         "viewer/player" => &["taktvale-player", "taktvale-localization"],
         "viewer/presentation" => &["taktvale-view"],
-        _ => return None,
+        _ => return Vec::new(),
     };
-    Some(Policy {
-        local,
-        windows: match dir {
-            "viewer/emberford" => &["taktvale-action", "taktvale-compound"],
-            _ => &[],
-        },
-        player: matches!(
-            dir,
-            "viewer/alder-reach" | "viewer/emberford" | "viewer/player"
-        ),
-    })
+    let variants: &[&[&str]] = match dir {
+        "action" => &[&[], ONLINE],
+        _ => &[&[]],
+    };
+    variants
+        .iter()
+        .map(|&features| Policy {
+            local,
+            windows: match dir {
+                "viewer/emberford" => &[
+                    "taktvale-compound",
+                    "taktvale-expedition",
+                    "taktvale-host",
+                    "taktvale-replay",
+                    "taktvale-space",
+                ],
+                _ => &[],
+            },
+            features,
+            player: matches!(
+                dir,
+                "viewer/alder-reach" | "viewer/emberford" | "viewer/player"
+            ),
+        })
+        .collect()
 }
 
 impl Policy {
@@ -63,8 +95,10 @@ impl Policy {
                 required.insert("taktvale-shaders");
             }
         }
+        let online = self.features == ONLINE;
         let mut actual = BTreeSet::new();
         for line in tree.lines() {
+            let (line, features) = line.split_once('\t').unwrap_or((line, ""));
             let name = line.split_whitespace().next().unwrap_or_default();
             ensure!(!name.is_empty(), "Missing package in {dir} tree");
             // Path packages carry their location even with a different name.
@@ -75,8 +109,14 @@ impl Policy {
             if local || name.starts_with("taktvale-") {
                 actual.insert(name);
             }
+            let features = features.trim_end_matches(" (*)");
             ensure!(
-                !matches!(name, "winit" | "wgpu" | "rustls" | "rcgen" | "aws-lc-rs")
+                name != "taktvale-host" || features.is_empty() || (online && features == "online"),
+                "Unexpected {features} of {name} in {dir} production dependencies"
+            );
+            ensure!(
+                !matches!(name, "winit" | "wgpu")
+                    && (online || !matches!(name, "rustls" | "rcgen" | "aws-lc-rs"))
                     && !name.starts_with("wgpu-")
                     && (self.player || !matches!(name, "cpal" | "rodio" | "egui" | "png")),
                 "Unexpected {name} in {dir} production dependencies"
@@ -113,42 +153,39 @@ const SUITES: &[(&str, &[&str])] = &[
     ("rhi/windows", &["shell/"]),
     (
         "action/settlement",
-        &[
-            "action/src/",
-            "action/examples/",
-            "action/tests/standalone/",
-        ],
+        &["action/host/", "action/replay/", "action/tests/standalone/"],
     ),
     (
         "action/expedition",
         &[
-            "action/src/",
-            "action/examples/",
+            "action/host/",
+            "action/replay/",
+            "action/space/",
             "action/tests/standalone/",
             "physics/compound/",
         ],
     ),
-    ("action/observer", &["action/src/", "action/examples/"]),
+    ("action/host", &[]),
     (
         "formats/pack",
         &[
-            "action/examples/alder-reach.json",
+            "action/settlement/content/alder-reach.json",
             "viewer/alder-reach/scenes/alder-fair.json",
         ],
     ),
     ("tools/assets", &["formats/pack/", "action/Cargo.lock"]),
-    ("viewer/presentation", &["action/src/space3/"]),
+    ("viewer/presentation", &["action/space/src/units.rs"]),
     (
         "viewer/alder-reach",
         &[
             "viewer/player/",
             "viewer/presentation/",
-            "action/src/",
-            "action/build.rs",
-            "action/examples/",
+            "action/host/",
             "action/package/",
+            "action/replay/",
+            "action/settlement/",
+            "action/space/src/units.rs",
             "localization/",
-            "physics/compound/",
             "shell/",
         ],
     ),
@@ -294,7 +331,7 @@ mod tests {
         assert_eq!(suites("tools/assets/src/pack.rs\0"), ["tools/assets"]);
         assert!(suites("action/Cargo.lock\0").contains(&"tools/assets"));
         assert!(suites("viewer/alder-reach/scenes/alder-fair.json\0").contains(&"formats/pack"));
-        assert!(suites("action/examples/alder-reach.json\0").contains(&"formats/pack"));
+        assert!(suites("action/settlement/content/alder-reach.json\0").contains(&"formats/pack"));
         assert_eq!(
             suites("viewer/player/src/words.tsv\0"),
             [
@@ -313,11 +350,9 @@ mod tests {
             ["materials/procedural"]
         );
         assert_eq!(
-            suites("action/src/space3/units.rs\0"),
+            suites("action/space/src/units.rs\0"),
             [
-                "action/settlement",
                 "action/expedition",
-                "action/observer",
                 "viewer/presentation",
                 "viewer/alder-reach"
             ]
@@ -326,7 +361,19 @@ mod tests {
             suites("action/tests/standalone/common.rs\0"),
             ["action/settlement", "action/expedition"]
         );
-        assert_eq!(suites("action/examples/emberford.json\0").len(), 4);
+        assert_eq!(
+            suites("action/host/src/publication.rs\0"),
+            [
+                "action/settlement",
+                "action/expedition",
+                "action/host",
+                "viewer/alder-reach"
+            ]
+        );
+        assert_eq!(
+            suites("action/expedition/content/emberford.json\0"),
+            ["action/expedition"]
+        );
         assert_eq!(
             suites("viewer/presentation/src/vector.rs\0"),
             ["viewer/presentation", "viewer/alder-reach"]
@@ -336,15 +383,13 @@ mod tests {
     #[test]
     fn checks_both_sides_of_the_boundary() {
         let dir = "action/expedition";
-        let rule = policy(dir).unwrap();
-        let base = "taktvale-expedition-check v0.1.0 (path)\ntaktvale-compound v0.1.0 (path)\nserde v1.0.0\n";
+        let rule = &policies(dir)[0];
+        let row = |name: &&str| format!("{name} v0.1.0\n");
+        let base = rule.local.iter().map(row).collect::<String>() + "serde v1.0.0\n";
         let check = |tree: &str| rule.validate(dir, tree, false);
-        assert_eq!(
-            check(base).unwrap(),
-            ["taktvale-compound", "taktvale-expedition-check"]
-        );
+        assert_eq!(check(&base).unwrap(), rule.local);
         check(&format!(
-            "{base}serde v1.0.0 (*)\nserde_derive v1.0.0 (proc-macro)\nsyn v1.0.0 (proc-macro) (*)"
+            "{base}serde v1.0.0\tderive (*)\nserde_derive v1.0.0 (proc-macro)\nsyn v1.0.0 (proc-macro) (*)"
         ))
         .unwrap();
         let path = std::env::current_dir().unwrap();
@@ -355,64 +400,82 @@ mod tests {
             ))
             .is_err()
         );
-        assert!(check("taktvale-expedition-check v0.1.0").is_err());
-        for extra in ["taktvale-action", "taktvale-view", "winit", "wgpu-core"] {
+        assert!(check("taktvale-expedition v0.1.0").is_err());
+        for extra in [
+            "taktvale-action",
+            "taktvale-host",
+            "taktvale-settlement",
+            "taktvale-view",
+            "winit",
+            "wgpu-core",
+        ] {
             assert!(check(&format!("{base}{extra} v1.0.0 (*)")).is_err());
         }
     }
 
     #[test]
-    fn a_workflow_edit_cannot_mix_the_display_and_game_dependencies() {
-        let action = "taktvale-action v1\ntaktvale-compound v1\n";
-        let alder = format!(
-            "taktvale-alder v1\ntaktvale-localization v1\ntaktvale-view v1\npng v1\n{action}"
-        );
-        for (root, tree, unrelated) in [
-            ("action", action, "winit"),
-            ("viewer/alder-reach", alder.as_str(), "taktvale-observer"),
-        ] {
-            let policy = policy(root).unwrap();
-            policy.validate(root, tree, false).unwrap();
-            for optional in ["rustls", "rcgen", "aws-lc-rs"] {
-                assert!(
-                    policy
-                        .validate(root, &format!("{tree}{optional} v1\n"), false)
-                        .is_err()
-                );
+    fn only_the_room_server_proves_identities_and_nothing_ships_faults() {
+        let tree = |dir: &str, host: &str| -> String {
+            let policy = &policies(dir)[0];
+            let mut names: BTreeSet<_> = policy.local.iter().chain(policy.windows).collect();
+            if policy.player {
+                names.extend(&NATIVE);
+                if cfg!(windows) {
+                    names.insert(&"taktvale-shaders");
+                }
             }
-            assert!(
-                policy
-                    .validate(root, &format!("{tree}{unrelated} v1\n"), false)
-                    .is_err()
-            );
-            assert!(
-                policy
-                    .validate(root, &tree.replace("taktvale-compound v1\n", ""), false)
-                    .is_err()
-            );
+            let row = |name: &str| match name {
+                "taktvale-host" => format!("{name} v1\n{name} v1\t{host} (*)\n"),
+                _ => format!("{name} v1\n"),
+            };
+            names.into_iter().map(|name| row(name)).collect()
+        };
+        for dir in ["action", "viewer/alder-reach", "viewer/emberford"] {
+            let plain = &policies(dir)[0];
+            plain.validate(dir, &tree(dir, ""), true).unwrap();
+            for features in ["faults", "faults,online", "online"] {
+                assert!(plain.validate(dir, &tree(dir, features), true).is_err());
+            }
+            for secure in ["rustls", "rcgen", "aws-lc-rs"] {
+                let tree = tree(dir, "") + secure + " v1\n";
+                assert!(plain.validate(dir, &tree, true).is_err());
+            }
         }
+        let [_, room] = &policies("action")[..] else {
+            panic!("Expected the room server");
+        };
+        let secure = "rustls v1\nrcgen v1\naws-lc-rs v1\n";
+        let check = |host: &str| room.validate("action", &(tree("action", host) + secure), true);
+        check("online").unwrap();
+        assert!(check("faults").is_err());
+        assert!(check("faults,online").is_err());
     }
 
     #[test]
     fn only_the_windows_players_link_the_native_renderer() {
-        const RULES: [&str; 2] = ["taktvale-action", "taktvale-compound"];
         let words = "taktvale-localization v1\n";
         let row = |name: &str| format!("{name} v1\n");
-        let rules = RULES.map(row).concat();
+        let shared = ["taktvale-host", "taktvale-replay"].map(row).concat();
+        let trip = ["taktvale-compound", "taktvale-expedition", "taktvale-space"]
+            .map(row)
+            .concat()
+            + &shared;
         for (dir, base, only) in [
             (
                 "viewer/alder-reach",
-                format!("taktvale-alder v1\ntaktvale-view v1\n{words}{rules}"),
+                format!(
+                    "taktvale-alder v1\ntaktvale-settlement v1\ntaktvale-view v1\n{words}{shared}"
+                ),
                 "",
             ),
             (
                 "viewer/emberford",
                 format!("taktvale-emberford v1\n{words}"),
-                rules.as_str(),
+                trip.as_str(),
             ),
             ("viewer/player", format!("taktvale-player v1\n{words}"), ""),
         ] {
-            let rule = policy(dir).unwrap();
+            let rule = &policies(dir)[0];
             let shaders = cfg!(windows).then_some("taktvale-shaders");
             let native: String = NATIVE.into_iter().chain(shaders).map(row).collect();
             let windows = format!("{base}{native}{only}");

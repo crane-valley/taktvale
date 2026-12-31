@@ -1,5 +1,5 @@
 use super::*;
-use taktvale_action::navigation::jobs::{self, Delivery};
+use taktvale_space::navigation::jobs::{self, Delivery};
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]

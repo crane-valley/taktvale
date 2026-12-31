@@ -12,14 +12,12 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use taktvale_action::{
-    frontier::{
-        Button, Input,
-        crew::{Guest, Host, Log, Placement, Recording, Traffic, Turn, stamp},
-        world::MAX_WORLD_SAVE,
-    },
-    party::LOBBY_BUDGET,
+use taktvale_expedition::frontier::{
+    Button, Input,
+    crew::{Guest, Host, Log, Placement, Recording, Traffic, Turn, stamp},
+    world::MAX_WORLD_SAVE,
 };
+use taktvale_host::socket::LOBBY_BUDGET;
 
 const TURNS_PER_UPDATE: usize = 2048;
 

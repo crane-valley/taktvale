@@ -1,11 +1,12 @@
 mod limits;
-use crate::{Access, Fault, artifact, commands::Catalog, message, response};
+use crate::{Access, Fault, artifact, commands::Catalog, response};
 pub use limits::{MAX_DOCUMENT, MAX_FRAME, PAGE_BYTES};
 use serde_json::{Map, Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
     process::ExitCode,
 };
+use taktvale_replay::Unique;
 
 pub const VERSION: &str = "2025-11-25";
 
@@ -258,7 +259,7 @@ impl Session {
                 Some(error(Value::Null, (-32700, "Incomplete frame")))
             } else {
                 match serde_json::from_slice(&bytes) {
-                    Ok(message::Unique(message)) => self.handle(message),
+                    Ok(Unique(message)) => self.handle(message),
                     Err(_) => Some(error(Value::Null, (-32700, "Parse error"))),
                 }
             };

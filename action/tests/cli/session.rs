@@ -1,7 +1,7 @@
 use super::*;
 
 fn script() -> Value {
-    serde_json::from_str(include_str!("../../examples/session.json")).unwrap()
+    serde_json::from_str(include_str!("../../content/session.json")).unwrap()
 }
 
 #[test]

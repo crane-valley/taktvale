@@ -319,7 +319,7 @@ fn both_games_locate_first_affected_boundary_with_the_same_contract() {
 fn an_initial_map_change_does_not_hide_later_inputs_or_receipts() {
     let mut client = Client::ready(&["--projects"], None);
     let brief: Value =
-        serde_json::from_str(include_str!("../../../examples/hearthstead.json")).unwrap();
+        serde_json::from_str(include_str!("../../../settlement/content/hearthstead.json")).unwrap();
     let map = invoke(&["camp", "compose"], brief.to_string().as_bytes(), 0)["plan"]["map"].take();
     let mut request = json!({"version":1,"game":"alder-reach","expected":{"brief":brief},"observed":{"brief":brief}});
     request["observed"]["brief"]["map"] = map;

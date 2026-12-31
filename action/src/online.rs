@@ -5,19 +5,6 @@ mod transport;
 
 pub use observe::{Observer, TransportBytes};
 
-use crate::{
-    camp::{
-        self, Plan,
-        store::{
-            Store,
-            session::{Clock, Server},
-        },
-    },
-    frontier::{
-        self, Mission,
-        crew::{Host, Log},
-    },
-};
 use identity::{HOST, Identity, RELAY};
 use link::Entrance;
 use serde::{Deserialize, Serialize};
@@ -34,6 +21,17 @@ use std::{
     },
     thread,
     time::{Duration, Instant},
+};
+use taktvale_expedition::frontier::{
+    self, Mission,
+    crew::{Host, Log},
+};
+use taktvale_settlement::{
+    self, Plan,
+    store::{
+        Store,
+        session::{Clock, Server},
+    },
 };
 
 #[derive(Serialize, Deserialize, Clone, Copy, Eq, PartialEq)]
@@ -161,7 +159,7 @@ fn host(
     if !resume {
         std::fs::create_dir(root)?;
     }
-    let path = crate::publication::directory(root)?.join(game.folder());
+    let path = taktvale_host::publication::directory(root)?.join(game.folder());
     if game == Game::Emberford {
         let log = if resume {
             Log::open(&path)?
@@ -202,7 +200,7 @@ fn host(
         drop(server);
         stopped_report(end, active)
     } else {
-        let sample = Plan::read(camp::SAMPLE.as_bytes()).map_err(invalid)?;
+        let sample = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).map_err(invalid)?;
         let store = if resume {
             Store::open(&path)?
         } else {

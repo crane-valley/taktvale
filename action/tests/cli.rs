@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-const SAMPLE: &[u8] = include_bytes!("../examples/crossfire.json");
+const SAMPLE: &[u8] = include_bytes!("../content/crossfire.json");
 const TRACE: &[u8] = include_bytes!("crossfire.trace.json");
 
 fn invoke(args: &[&str], input: &[u8], code: i32) -> Value {
@@ -94,16 +94,16 @@ fn game_editing_help_is_a_read_only_entry_point() {
             "Emberford",
             "emberford",
             "mission",
-            "action/examples/emberford.json",
-            include_str!("../examples/emberford.json"),
+            "action/expedition/content/emberford.json",
+            include_str!("../expedition/content/emberford.json"),
         ),
         (
             "camp",
             "Alder Reach",
             "alder-reach",
             "brief",
-            "action/examples/hearthstead.json",
-            include_str!("../examples/hearthstead.json"),
+            "action/settlement/content/hearthstead.json",
+            include_str!("../settlement/content/hearthstead.json"),
         ),
     ] {
         let entry = &help["games"][command];

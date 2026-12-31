@@ -2,19 +2,16 @@ mod artifact;
 mod commands;
 mod compare;
 mod mcp;
-#[path = "mcp/message.rs"]
-mod message;
-mod protocol;
 mod scenario;
 mod windup;
 
-use protocol::read_input;
 use scenario::{Fault, Scenario, playtest, reduce::MAX_ATTEMPTS};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
+use taktvale_replay::read_input;
 
-const SAMPLE: &str = include_str!("../examples/crossfire.json");
+const SAMPLE: &str = include_str!("../content/crossfire.json");
 const SCHEMA: &str = include_str!("../scenario.schema.json");
 const MAX_BYTES: u64 = 65536;
 
@@ -59,7 +56,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
     }
     if args.first().is_some_and(|op| op == "room3") {
         use scenario::room3;
-        use taktvale_action::room3::SAMPLE;
+        use taktvale_space::room3::SAMPLE;
         let sample = args.last().is_some_and(|arg| arg == "--sample");
         if sample {
             args.pop();
@@ -224,7 +221,7 @@ fn execute(mut args: Vec<String>, input: impl Read, access: &Access) -> Result<(
 }
 
 fn response(outcome: Result<(u8, Value), Fault>) -> (u8, Value) {
-    let (code, mut result) = protocol::response(outcome);
+    let (code, mut result) = taktvale_replay::response(outcome);
     if result["error"]["code"] == "usage" {
         result["usage"] = json!(
             "taktvale mcp [--projects | --project-store DIR [--allow-project-write ID] | --allow-save ID | --allow-apply ID] | taktvale [--read-only] project (schema | source GAME | check | inspect BOUNDARY | store-schema | recover DIR) | taktvale project write DIR ID | sample | schema | playtest [LIMIT] [--sample] | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | resume | session [--sample] | audit | frontier (campaign (outline | compose [project] | sample | schema | check [ROUTE]) | world (schema | checkpoint [--sample] | resume [BOUNDARY]) | sample | brief | compose | schema | run [--sample] | inspect TICK [--sample] | checkpoint TICK [--sample] | explain BOUNDARY | evade BOUNDARY SLOT | profile BOUNDARY | resume | compare) | wilds (sample | schema | run [--sample] | query) | camp (sample | brief | compose | schema | run [--sample] | inspect INDEX [--sample]) | hunt (sample | schema | run [--sample] | inspect TICK [--sample] | profile [--sample]) | room3 (sample | schema | place X Y Z [FIRST_TICK] [--sample] | run [--sample] | inspect TICK [--sample] | compare) | compare | reduce [LIMIT] | save ID | replay ID [--original] | windup (show | preview ACTOR TICKS | apply ID | undo ACTOR REVISION | run [VERSION])"

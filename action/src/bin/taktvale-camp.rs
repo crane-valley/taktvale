@@ -8,8 +8,8 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-use taktvale_action::camp::brief::{Blocked, Extension};
-use taktvale_action::camp::{Input, Key, MAX_BYTES, Map, Plan, SAMPLE, store::Store};
+use taktvale_settlement::brief::{Blocked, Extension};
+use taktvale_settlement::{Input, Key, MAX_BYTES, Map, Plan, SAMPLE, store::Store};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

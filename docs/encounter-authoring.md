@@ -1,6 +1,6 @@
 # Design a guardian for two roads
 
-In [The Last Bell](../action/examples/the-last-bell.json), the party finds a
+In [The Last Bell](../action/expedition/content/the-last-bell.json), the party finds a
 broken rope and chooses which bell to ring. The tide bell and the foundry
 share a guardian called `bronze-tide`. Its two sweeps look related, but the
 long arc warns the player for 72 ticks and the backhand for just 21.

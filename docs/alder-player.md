@@ -18,7 +18,7 @@ $m = 'viewer/alder-reach/Cargo.toml'
 cargo build --locked --release --manifest-path $m
 $target = (cargo metadata --locked --no-deps --format-version 1 --manifest-path $m | ConvertFrom-Json).target_directory
 $alder = Join-Path $target 'release/taktvale-alder.exe'
-$brief = 'action/examples/hearthstead.json'
+$brief = 'action/settlement/content/hearthstead.json'
 $views = 'viewer/alder-reach/cameras/hearthstead.json'
 & $alder cameras end $views --brief $brief
 & $alder --light dusk shots end $views first --brief $brief

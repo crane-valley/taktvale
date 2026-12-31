@@ -71,7 +71,7 @@ impl Tools {
             let mut cmd = Command::new(env!("CARGO"));
             cmd.current_dir(checkout.join(project))
                 .args(if test {
-                    &["test", "--no-run", "--lib"][..]
+                    &["test", "--no-run", "--test", "project"][..]
                 } else {
                     &["build", "--bins"]
                 })

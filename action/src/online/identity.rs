@@ -1,5 +1,4 @@
 use super::{Game, invalid};
-use crate::publication;
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose,
@@ -20,6 +19,7 @@ use std::{
     path::Path,
     sync::Arc,
 };
+use taktvale_host::publication;
 use time::{Duration, OffsetDateTime};
 use zeroize::Zeroizing;
 

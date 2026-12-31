@@ -3,7 +3,7 @@ use crate::client::{
     actors::{Effort, Walker},
     math::*,
 };
-use taktvale_action::hunt::{Check, Hunt, Member, Pattern, Zone};
+use taktvale_expedition::hunt::{Check, Hunt, Member, Pattern, Zone};
 
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0., 1.);

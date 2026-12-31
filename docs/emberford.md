@@ -1,6 +1,6 @@
 # Emberford
 
-Four travelers gather supplies, forge equipment, light a hearth, face a creature in its den and carry a seal to a signal tower. Edit the entire expedition in [one JSON file](../action/examples/emberford.json). Run it offline with the action CLI or [local MCP tools](mcp.md). The four seats share a clock, a camp inventory and one instance of the [wildlife simulation](ridgewater.md).
+Four travelers gather supplies, forge equipment, light a hearth, face a creature in its den and carry a seal to a signal tower. Edit the entire expedition in [one JSON file](../action/expedition/content/emberford.json). Run it offline with the action CLI or [local MCP tools](mcp.md). The four seats share a clock, a camp inventory and one instance of the [wildlife simulation](ridgewater.md).
 
 [Play it in a window](emberford-player.md) on Windows with the same missions
 and saves.
@@ -11,7 +11,7 @@ can bring home supplies, choose its next route and resume on another host.
 ## Direct a fight and the return trip
 
 **Cold Signal** is a shorter guide through Emberford. It uses 525
-health for the guardian and [four cues](../action/examples/emberford-cues.json).
+health for the guardian and [four cues](../action/expedition/content/emberford-cues.json).
 The normal mission still uses 2,600 health. Each cue replaces one
 seat's input for an interval measured from the first input in a
 stage. Move the den, change the route or retime the boss, then

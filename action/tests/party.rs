@@ -1,9 +1,7 @@
 use serde_json::Value;
 use std::{fs, path::PathBuf, process::Command, thread, time::Duration};
-use taktvale_action::{
-    hunt::{Button, Command as Input, SAMPLE, Script},
-    party::{Client, Host, Timeline},
-};
+use taktvale_expedition::hunt::{Button, Command as Input, SAMPLE, Script};
+use taktvale_expedition::party::{Client, Host, Timeline};
 
 fn short() -> Timeline {
     let mut script = Script::read(SAMPLE.as_bytes()).unwrap();
@@ -169,7 +167,7 @@ fn check_invalid_gaps(binary: &str, root: &Temp) {
 
 #[test]
 fn expedition_rejoins_mid_battle_and_receipts_match_every_report() {
-    use taktvale_action::frontier::Save;
+    use taktvale_expedition::frontier::Save;
     let dir = std::env::temp_dir().join(format!("taktvale-crew-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let root = Temp(dir);

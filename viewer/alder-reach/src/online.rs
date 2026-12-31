@@ -4,7 +4,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use taktvale_action::camp::{
+use taktvale_settlement::{
     Camp, Input, Mode,
     store::{
         Store,
@@ -24,7 +24,7 @@ pub struct Frame {
 
 pub struct Link {
     pub role: Role,
-    pub race: Option<taktvale_action::camp::store::session::Race>,
+    pub race: Option<taktvale_settlement::store::session::Race>,
     tx: Option<SyncSender<Option<Input>>>,
     rx: Receiver<Frame>,
     worker: Option<JoinHandle<Result<Replica>>>,

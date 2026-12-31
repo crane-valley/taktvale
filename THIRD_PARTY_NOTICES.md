@@ -14,7 +14,7 @@ The [worker proofs](bin/worker/proofs) adapt the [stream-copy proof](https://git
 
 Each independent Cargo root has a lockfile that identifies exact package versions and checksums.
 
-- Rules and formats include [action](action/Cargo.lock), [settlement check](action/settlement/Cargo.lock), [expedition check](action/expedition/Cargo.lock), [observer](action/observer/Cargo.lock), [compound collision](physics/compound/Cargo.lock), [replay checker](action/replay/Cargo.lock), [cooked pack](formats/pack/Cargo.lock) and [procedural materials](materials/procedural/Cargo.lock).
+- Rules and formats include [the games, their hosts and the replay checker](action/Cargo.lock), [compound collision](physics/compound/Cargo.lock), [cooked pack](formats/pack/Cargo.lock) and [procedural materials](materials/procedural/Cargo.lock).
 - Development tools include [localization](localization/Cargo.lock), [verification](tools/check/Cargo.lock), [external consumer](tests/consumer/Cargo.lock), [local assets](tools/assets/Cargo.lock), [backend conformance](tools/conformance/Cargo.lock), [test window control](tools/hand/Cargo.lock) and [shaders](tools/shaders/Cargo.lock).
 - Rendering and players include the [game client](client/Cargo.lock), [rendering layers](render/Cargo.lock), [platform shell](shell/Cargo.lock), [D3D12](rhi/d3d12/Cargo.lock), [Vulkan](rhi/vulkan/Cargo.lock), [Windows platform](rhi/windows/Cargo.lock), [Android platform](rhi/android/Cargo.lock), [shared presentation](viewer/presentation/Cargo.lock), [shared player](viewer/player/Cargo.lock), [Alder Reach](viewer/alder-reach/Cargo.lock) and [Emberford](viewer/emberford/Cargo.lock).
 

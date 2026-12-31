@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 #[allow(dead_code)]
-#[path = "../../src/binary.rs"]
+#[path = "../../host/src/binary.rs"]
 mod binary;
+extern crate self as taktvale_host;
 mod old {
     include!(concat!(env!("EXCHANGE_DIR"), "/published.rs"));
 }

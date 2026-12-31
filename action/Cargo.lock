@@ -541,7 +541,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "taktvale-compound",
+ "taktvale-expedition",
+ "taktvale-host",
+ "taktvale-replay",
+ "taktvale-settlement",
+ "taktvale-space",
  "time",
  "zeroize",
 ]
@@ -552,6 +556,57 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "taktvale-expedition"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "taktvale-compound",
+ "taktvale-host",
+ "taktvale-replay",
+ "taktvale-space",
+]
+
+[[package]]
+name = "taktvale-host"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "taktvale-replay"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "taktvale-settlement"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "taktvale-host",
+ "taktvale-replay",
+]
+
+[[package]]
+name = "taktvale-space"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

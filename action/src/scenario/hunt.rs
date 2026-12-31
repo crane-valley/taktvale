@@ -1,7 +1,7 @@
 use super::Fault;
 use serde_json::{Value, json};
 use std::{io::Read, time::Instant};
-use taktvale_action::hunt::*;
+use taktvale_expedition::hunt::*;
 
 fn int(a: i64, b: i64) -> Value {
     json!({"type":"integer","minimum":a,"maximum":b})

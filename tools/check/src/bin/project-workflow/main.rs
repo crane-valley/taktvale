@@ -34,7 +34,7 @@ impl Game {
     }
 
     fn inputs_from(self, root: &Path) -> Result<Value> {
-        let rules = "action/examples/hearthstead.json";
+        let rules = "action/settlement/content/hearthstead.json";
         let view = "viewer/alder-reach/cameras/hearthstead.json";
         Ok(json!({"source":load(&root.join(rules))?,"view":load(&root.join(view))?}))
     }
@@ -55,7 +55,7 @@ impl Game {
         let mut base = self.inputs_from(root)?;
         if base["source"].get("map").is_none() {
             base["source"]["map"] =
-                load(&root.join("action/examples/alder-reach.json"))?["map"].take();
+                load(&root.join("action/settlement/content/alder-reach.json"))?["map"].take();
         }
         edits.apply(&base)?;
         Ok(())

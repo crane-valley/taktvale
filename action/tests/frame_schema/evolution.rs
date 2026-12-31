@@ -1,7 +1,7 @@
 use super::{
-    SOURCE,
+    SOURCE, SOURCES,
     compat::{PUBLISHED, compare},
-    examples,
+    examples, joined,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -19,16 +19,23 @@ fn the_product_preserves_every_published_layout() {
     if env::var("GITHUB_EVENT_NAME").as_deref() == Ok("pull_request")
         && env::var("RUNNER_OS").as_deref() == Ok("Linux")
     {
-        let prior = Command::new("git")
-            .args(["cat-file", "blob", "HEAD^1:action/src/schema/frames.json"])
-            .output()
-            .expect("read merge base schema");
-        assert!(
-            prior.status.success(),
-            "{}",
-            String::from_utf8_lossy(&prior.stderr)
-        );
-        compare(std::str::from_utf8(&prior.stdout).unwrap(), SOURCE).unwrap();
+        let git = |args: &[&str]| {
+            let result = Command::new("git").args(args).output().unwrap();
+            let error = String::from_utf8_lossy(&result.stderr);
+            assert!(result.status.success(), "{args:?}: {error}");
+            String::from_utf8(result.stdout).unwrap()
+        };
+        let prior = SOURCES
+            .map(|(path, _)| path)
+            .into_iter()
+            .filter_map(|path| {
+                let listed = git(&["ls-tree", "--full-tree", "--name-only", "HEAD^1", path]);
+                (!listed.is_empty()).then(|| git(&["cat-file", "blob", &format!("HEAD^1:{path}")]))
+            });
+        let prior: Vec<_> = prior.collect();
+        if !prior.is_empty() {
+            compare(&joined(prior), &SOURCE).unwrap();
+        }
     }
     let mut previous = PUBLISHED;
     for &(schema, digest) in RELEASES {
@@ -40,7 +47,7 @@ fn the_product_preserves_every_published_layout() {
         compare(previous, schema).unwrap();
         previous = schema;
     }
-    let added = compare(previous, SOURCE).unwrap();
+    let added = compare(previous, &SOURCE).unwrap();
     assert_eq!(
         added, 0,
         "Record the new layout alongside the old ones in a new release snapshot"
@@ -61,7 +68,7 @@ fn proposal(key: &str, fallback: &str) -> Result<String, String> {
 #[test]
 fn compare_layouts() -> Result<(), String> {
     let base = proposal("TAKTVALE_SCHEMA_BASE", RELEASES.last().unwrap().0)?;
-    let next = proposal("TAKTVALE_SCHEMA_CANDIDATE", SOURCE)?;
+    let next = proposal("TAKTVALE_SCHEMA_CANDIDATE", &SOURCE)?;
     let added = compare(&base, &next)?;
     println!(
         "All prior layouts retained. Additional layouts: {added}. No migration or admission implied."
