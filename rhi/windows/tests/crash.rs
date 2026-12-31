@@ -65,7 +65,7 @@ fn a_child_ends_the_way_its_parent_asks() {
     // SAFETY: The filter has the right type and stays as long as the process.
     unsafe { SetUnhandledExceptionFilter(Some(earlier)) };
     crash::keep(&folder, "Bellback 1.2").unwrap();
-    crash::keep(&folder, "Bellback 1.3").unwrap_err();
+    crash::keep(&folder.join("second"), "Bellback 1.3").unwrap_err();
     match way.as_str() {
         "panic" => {
             let game = thread::Builder::new().name("game".into()).spawn(stumble);
