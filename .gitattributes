@@ -16,7 +16,6 @@ rhi/d3d12/** text eol=lf
 rhi/vulkan/** text eol=lf
 rhi/android/** text eol=lf
 tests/** text eol=lf
-.github/ci/bazel text eol=lf
 host/history/** text eol=lf
 host/room/** text eol=lf
 viewer/** text eol=lf

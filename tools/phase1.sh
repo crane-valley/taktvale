@@ -90,6 +90,12 @@ exec 9>"$home/run.lock"
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
 case ${1:-} in
   prepare) prepare "${2:-}"; check ;;
+  bundle)
+    mkdir -p "$home/downloads"
+    check
+    asset="$RATTLE_ASSET"
+    download "$RATTLE_SOURCE/releases/download/cv-rattle-$RATTLE_RELEASE/$asset" "$home/downloads/$asset" "$RATTLE_BUNDLE_SHA"
+    ;;
   build)
     log="$logs/$(date -u +%Y%m%dT%H%M%SZ).log"
     ln -sfn "$log" "$logs/latest.log"
@@ -105,5 +111,5 @@ case ${1:-} in
     smoke
     echo 'Bootstrap and smoke checks passed' | tee "$logs/status"
     ;;
-  *) echo 'Usage: bash tools/phase1.sh prepare <bare-repo> | check | build | probes | status | shell' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/phase1.sh prepare <bare-repo> | check | bundle | build | probes | status | shell' >&2; exit 2 ;;
 esac

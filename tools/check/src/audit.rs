@@ -160,11 +160,22 @@ pub fn audit(work: &Path, dest: &Path, targets: &[&str]) -> Result<Value> {
     Ok(rules)
 }
 
-pub fn build(work: &Path, jobs: &str, targets: &[&str], log: &Path) -> Result<Option<i32>> {
+#[derive(Clone, Copy)]
+pub struct Build<'a> {
+    pub jobs: &'a str,
+    pub checked: bool,
+}
+
+pub fn build(work: &Path, options: Build<'_>, targets: &[&str], log: &Path) -> Result<Option<i32>> {
     let mut cmd = bazel(work);
     cmd.args([
         "build",
-        &format!("--jobs={jobs}"),
+        &format!("--jobs={}", options.jobs),
+        if options.checked {
+            "--define=checked=take"
+        } else {
+            "--define=checked=off"
+        },
         "--disk_cache=",
         "--remote_cache=",
     ])
@@ -178,7 +189,7 @@ pub fn build(work: &Path, jobs: &str, targets: &[&str], log: &Path) -> Result<Op
 pub fn controls(
     work: &Path,
     dest: &Path,
-    jobs: &str,
+    options: Build<'_>,
     targets: &[&str],
 ) -> Result<Vec<&'static str>> {
     let mut passed = Vec::new();
@@ -207,7 +218,7 @@ pub fn controls(
         let source = fs::read_to_string(&path)?;
         let log = dest.join("lost-prefix.log");
         fs::write(&path, source.replace("traces first.1 next.1", "next.1"))?;
-        let result = build(work, jobs, &[WORKER], &log);
+        let result = build(work, options, &[WORKER], &log);
         fs::write(&path, source)?;
         let text = fs::read_to_string(&log)?;
         ensure!(
@@ -253,7 +264,7 @@ pub fn controls(
             ensure!(source.matches(before).count() == 1, "Cannot apply {case}");
             let log = dest.join(format!("{case}.log"));
             fs::write(&path, source.replace(before, after))?;
-            let result = build(work, jobs, &[WORKER], &log);
+            let result = build(work, options, &[WORKER], &log);
             fs::write(&path, source)?;
             let text = fs::read_to_string(&log)?;
             ensure!(
@@ -283,7 +294,7 @@ pub fn controls(
         } else {
             target
         };
-        let result = build(work, jobs, &[check], &log);
+        let result = build(work, options, &[check], &log);
         fs::write(&path, source)?;
         let text = fs::read_to_string(&log)?;
         if result? != Some(1)

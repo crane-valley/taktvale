@@ -4,6 +4,7 @@ mod combat;
 mod io;
 mod movement;
 mod room;
+mod toolchain;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -224,7 +225,7 @@ fn only_successful_local_rounds_discard_builds() {
     assert!(!discard_build("combat", true, true));
 }
 
-fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
+fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str, bundle: Option<&Path>) -> Result<()> {
     if suite == "ci" {
         locks::ci(root)?;
     }
@@ -234,11 +235,11 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         "movement" => &[MOVEMENT, WITNESS],
         "combat" => &[DUEL],
         "room" => &[WORKER, COMPLETION],
-        "all" | "ci" => &[
+        "all" | "ci" | "fast" => &[
             CAT, ECHO, MOTION, ROOM, MOVEMENT, WITNESS, WORKER, COMPLETION, DUEL,
         ],
         _ => {
-            anyhow::bail!("Expected probes, contact, movement, room, combat, all or ci")
+            anyhow::bail!("Expected probes, contact, movement, room, combat, all, fast or ci")
         }
     };
     let rounds = if matches!(suite, "probes" | "all") {
@@ -249,13 +250,19 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
     let rev = rattle.parent().context("Missing revision")?;
     let dest = tempfile::Builder::new()
         .prefix(&format!("{suite}-"))
-        .tempdir_in(rev.parent().context("Missing evidence root")?)?
-        .keep();
+        .tempdir_in(rev.parent().context("Missing evidence root")?)?;
+    let mut toolchain = toolchain::prepare(suite, root, rattle, dest.path(), bundle)?;
+    let dest = dest.keep();
     println!("Evidence: {}", dest.display());
+    let rattle = toolchain.rattle.clone();
+    let build = audit::Build {
+        jobs,
+        checked: bundle.is_some(),
+    };
     let compiler = rattle.join("build/rattle");
     let keep = std::env::var_os("TAKTVALE_KEEP_PROOF_BUILD").is_some();
     let mut report = json!({"revision":rev.file_name().unwrap().to_str(),"compiler_sha256":hash(&compiler)?,
-        "suite":suite,"runner_sha256":hash(&std::env::current_exe()?)?,"runs":[]});
+        "suite":suite,"proofs":toolchain.evidence,"runner_sha256":hash(&std::env::current_exe()?)?,"runs":[]});
     for i in 1..=rounds {
         let dir = if rounds == 1 {
             dest.clone()
@@ -264,14 +271,14 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         };
         fs::create_dir_all(&dir)?;
         let work = dir.join("workspace");
-        let inputs = stage(&work, root, rattle, targets)?;
+        let inputs = stage(&work, root, &rattle, targets)?;
         let result = (|| -> Result<()> {
             let rules = audit::audit(&work, &dir, targets)?;
             let log = dir.join("build.log");
             println!("Build {i}/{rounds}: {}", log.display());
             let start = Instant::now();
             ensure!(
-                audit::build(&work, jobs, targets, &log)? == Some(0),
+                audit::build(&work, build, targets, &log)? == Some(0),
                 "Build failed. See {}",
                 log.display()
             );
@@ -295,7 +302,7 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
                 .unwrap()
                 .push(json!({"build_seconds":elapsed,"tests":tests}));
             if i == rounds {
-                report["negative_controls"] = json!(audit::controls(&work, &dir, jobs, targets)?);
+                report["negative_controls"] = json!(audit::controls(&work, &dir, build, targets)?);
             }
             for (path, want) in &inputs {
                 ensure!(
@@ -307,6 +314,9 @@ fn run(suite: &str, root: &Path, rattle: &Path, jobs: &str) -> Result<()> {
         })();
         let discard = discard_build(suite, result.is_ok(), keep);
         let finish = audit::finish(&work, discard);
+        if !discard || finish.is_err() {
+            toolchain.retain();
+        }
         if let Err(e) = result {
             if let Err(failure) = finish {
                 eprintln!(
@@ -346,9 +356,16 @@ fn main() -> Result<()> {
             room::replay::play(Path::new(worker), Path::new(log), edits)
         }
         [what, worker] if what == "demo" => room::demo(Path::new(worker)),
-        [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs),
+        [suite, root, rattle, jobs] => run(suite, Path::new(root), Path::new(rattle), jobs, None),
+        [suite, root, rattle, jobs, flag, archive] if flag == "--checked-bundle" => run(
+            suite,
+            Path::new(root),
+            Path::new(rattle),
+            jobs,
+            Some(Path::new(archive)),
+        ),
         _ => anyhow::bail!(
-            "Use tools/check.sh <locks [--frozen]|probes|contact|movement|room|combat|all|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
+            "Use tools/check.sh <locks [--frozen]|probes|contact|movement|room|combat|all|fast [BUNDLE]|accept WORKER|demo WORKER|test-worker WORKER|replay WORKER LOG [TICK=HEX ...]>"
         ),
     }
 }

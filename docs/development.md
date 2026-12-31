@@ -72,7 +72,35 @@ Run these commands from the Taktvale repository root in Linux. [The Rust runner]
 | `tools/room.sh` | [Streaming worker, replay and history](replay.md) and the completion witness |
 | `tools/check.sh accept WORKER` | Fixed-seed comparisons and timing on an idle machine |
 | `tools/check.sh combat` | [Stationary combat](combat.md), Rust replay comparison and two proof regressions |
+| `tools/check.sh fast [BUNDLE]` | One build of all nine executables with pinned library records, all program proofs and negative controls |
 | `tools/check.sh all` | All nine executables, two fresh builds, identical artifacts and proof settings, all negative controls |
+
+### Reuse library proofs locally
+
+After `tools/phase1.sh prepare`, run `bash tools/check.sh fast` to download
+the pinned Linux bundle into `~/taktvale-phase1/downloads`. You can also pass
+the path to a previously downloaded bundle as the last argument. This works
+without a local compiler bootstrap. Budget about 5 GiB for temporary files
+in addition to the Bazel build. Run this only when you trust the release
+producer and the pins in this checkout.
+
+The local check verifies the bundle digest before extraction, checks the
+source, recipe, compiler and proof archive against `toolchain.lock`, and
+unpacks the records in a private directory for one run. Retained builds keep
+this directory for inspection. The PR workflow
+also verifies the release attestation. A mismatch stops the run. The
+`proofs` entry in `passed.json` records the mode and, for `take`, the
+recipe and both archive digests. Only the logic and library proofs are
+reused. Run `tools/check.sh all` for two independent builds after a local
+bootstrap. That command, `probes` and the individual suites always use
+`checked=off`.
+
+A single proof can use several threads. To run one Bazel action at a time
+and keep the runner and its children on the same eight logical CPUs, use
+`TAKTVALE_BAZEL_JOBS=1 TAKTVALE_CPU_LIST=0-7 bash tools/check.sh fast`.
+The same settings work with `all`. Choose CPU IDs available to your shell.
+The CPU list uses Linux `taskset`. Without these settings the runner inherits
+its CPU affinity and uses the job count in `toolchain.lock`.
 
 For an existing executable, use `tools/check.sh test-worker WORKER` or [edit a replay](replay.md#try-successive-corrections) with `tools/check.sh replay WORKER LOG [TICK=HEX ...]`.
 
