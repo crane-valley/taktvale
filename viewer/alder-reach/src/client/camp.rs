@@ -26,7 +26,7 @@ use anyhow::{Context, Result, bail, ensure};
 use play::Game;
 const FAIR: &str = include_str!("../../scenes/alder-fair.json");
 use std::{fs::File, io::Write, path::Path, slice, time::Duration};
-use taktvale_action::camp::{store::Store, *};
+use taktvale_settlement::{store::Store, *};
 
 #[derive(Clone, Copy, Default)]
 struct Pose {
@@ -556,11 +556,11 @@ impl play::Game for Village {
                     .world
                     .regions()
                     .iter()
-                    .position(|r| r.mode == taktvale_action::camp::Mode::Unloaded)
+                    .position(|r| r.mode == taktvale_settlement::Mode::Unloaded)
                 {
                     self.submit(Input::Set {
                         chunk: i as u8,
-                        mode: taktvale_action::camp::Mode::Active,
+                        mode: taktvale_settlement::Mode::Active,
                     })?;
                 } else {
                     self.flash(M::Loaded);

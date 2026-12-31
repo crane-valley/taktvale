@@ -4,7 +4,8 @@ use std::{ffi::OsStr, fs, path::Path};
 const BLOCK: usize = 3;
 const FILE: usize = 60;
 const TREE: usize = 350;
-const ENGINE: [&str; 12] = [
+const ENGINE: [&str; 13] = [
+    "action/host/src",
     "action/replay/src",
     "client/src",
     "formats",

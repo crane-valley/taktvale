@@ -292,7 +292,7 @@ impl Interval<'_> {
                 .tools
                 .cmd("writer-test")
                 .current_dir(&self.case.dir)
-                .args(["--exact", "project::tests::paused_write", "--nocapture"])
+                .args(["--exact", "paused_write", "--nocapture"])
                 .env("TAKTVALE_PROJECT_WORKFLOW", "1"),
             Stdio::null(),
         )?;

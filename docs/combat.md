@@ -23,7 +23,7 @@ For each wind-up the [native test](../action/src/tests/combat.rs) runs the follo
 
 | Cases per wind-up | Ticks each | Inputs |
 | ---: | ---: | --- |
-| 1 | 6 | [Crossfire](../action/examples/crossfire.json) requests with the selected enemy wind-up |
+| 1 | 6 | [Crossfire](../action/content/crossfire.json) requests with the selected enemy wind-up |
 | 729 | 12 | All assignments of six ternary requests for the two players over ticks `w - 1` through `w + 1`. Wait before, attack afterward. Initial HP 30, 30, 60. |
 | 250 | 16 | All triples from 1, 3, 4, 6 and 7 HP. Both request attacks, or player 0 requests attacks while player 1 requests a dodge at `w - 1` and otherwise waits. |
 | 1 | 64 | All start at 255 HP. Both players repeatedly request attacks. |

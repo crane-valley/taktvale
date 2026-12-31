@@ -4,13 +4,11 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
-use taktvale_action::{
-    frontier::{
-        Button, Input, Journal, Mission, SAMPLE, Stage,
-        world::{Clock, WorldJournal, WorldSave},
-    },
-    space3::{LIMIT, METRE, Position, REGION, WorldAnchor, WorldTick},
+use taktvale_expedition::frontier::{
+    Button, Input, Journal, Mission, SAMPLE, Stage,
+    world::{Clock, WorldJournal, WorldSave},
 };
+use taktvale_space::{LIMIT, METRE, Position, REGION, WorldAnchor, WorldTick};
 
 fn placed(mission: Mission, origin: [i64; 3]) -> WorldJournal {
     WorldJournal::new(
@@ -119,7 +117,7 @@ fn party(dir: &Path, args: &[&str], ok: bool) -> Value {
 
 #[test]
 fn independent_processes_confirm_one_step_of_a_deployed_recording() {
-    use taktvale_action::frontier::{Deployment, Supplies};
+    use taktvale_expedition::frontier::{Deployment, Supplies};
     let mut mission = Mission::read(SAMPLE.as_bytes()).unwrap();
     mission.format = 2;
     mission.deployment = Some(Deployment {

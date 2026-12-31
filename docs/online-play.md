@@ -285,7 +285,7 @@ identities. The hardware test needs a Windows D3D12 adapter.
 
 ```sh
 cargo test --locked --manifest-path action/Cargo.toml --features online-play --test online_play
-cargo test --locked --manifest-path action/Cargo.toml --lib camp::store::session::tests
+cargo test --locked --manifest-path action/settlement/Cargo.toml --features host --lib store::session::tests
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml --bin taktvale-alder two_keyboards
 cargo test --locked --manifest-path viewer/alder-reach/Cargo.toml --bin taktvale-alder race_readback -- --ignored
 ```

@@ -5,7 +5,7 @@ use crate::client::{
     particles::{Source, Trigger},
 };
 use std::f32::consts::{PI, TAU};
-use taktvale_action::frontier::{Game, Kind, Stage};
+use taktvale_expedition::frontier::{Game, Kind, Stage};
 
 const TIMBER: u32 = 0x683422;
 const COPPER: u32 = 0xd58b3e;

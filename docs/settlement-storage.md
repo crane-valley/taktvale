@@ -138,7 +138,7 @@ generation and watermark to tell these cases apart.
 Omit `--sample` to send a map to `create` or the complete plan to `run`
 on stdin. A plan must match the world map and the digest of the input
 prefix. An interruption can leave a committed prefix. Repeat the same
-run to continue. Use `taktvale-camp upgrade examples/alder-reach.json
+run to continue. Use `taktvale-camp upgrade settlement/content/alder-reach.json
 new-world` to replay a version 1 plan into storage version 2. Version 1
 had no durable world files. A failed initial creation can leave an
 incomplete directory. Choose a fresh destination if it has no valid head.
@@ -157,9 +157,9 @@ world directory.
 
 ## Recovery checks
 
-Run `cargo test --locked --lib camp::store` and
-`cargo test --locked --test camp_storage` from `action`. Repeat with
-`--release`. The [fault tests](../action/src/camp/store/tests.rs) kill a
+Run `cargo test --locked --package taktvale-settlement --features host --lib store`
+and `cargo test --locked --test camp_storage` from `action`. Repeat with
+`--release`. The [fault tests](../action/settlement/src/store/tests.rs) kill a
 child process before and after head replacement for a deferred crossing,
 a deposit, a withdrawal and a player trade. They also kill a writer
 between the notification and its acknowledgement, transfer that state

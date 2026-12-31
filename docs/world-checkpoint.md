@@ -1,6 +1,6 @@
 # Save a placed Emberford expedition
 
-A [world checkpoint](../action/src/frontier/world.rs) keeps the valley's
+A [world checkpoint](../action/expedition/src/frontier/world.rs) keeps the valley's
 fixed origin, the world clock and the intervals spent exploring and fighting.
 It embeds the entire [expedition save](emberford.md#check-a-contact-and-resume-in-another-process).
 A second process can reconstruct the party from this one document.
@@ -96,7 +96,7 @@ The envelope version is independent of the mission rules. The same route
 under rules 1 resumes wildlife at boundary 3,525 and ends at 3,791. The
 reader always uses the rules in the embedded mission.
 
-The [codec](../action/src/frontier/world/record.rs) caps each input at
+The [codec](../action/expedition/src/frontier/world/record.rs) caps each input at
 281,216 bytes. A separate SHA-256 digest covers the domain
 `taktvale-emberford-world-v1` followed by one zero byte and compact JSON
 of the typed tuple `[version, anchor, first_tick, world_tick, spans, expedition]`.
@@ -111,6 +111,6 @@ use the checkpoint directly in the host log and bind their network
 identity to the anchor and first tick. Plain local saves and parties
 keep their previous representation.
 It does not transfer ownership between regions or provide atomic file
-replacement. The [round-trip tests](../action/tests/world_checkpoint.rs)
+replacement. The [round-trip tests](../action/expedition/tests/world_checkpoint.rs)
 exercise replay, manual controls, limits and rejection cases. Formal
 verification of the combined world and expedition rules remains open.

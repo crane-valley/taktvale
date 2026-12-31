@@ -10,10 +10,10 @@ pub mod room3;
 pub mod session;
 pub mod wilds;
 
-pub use crate::protocol::{Fault, change, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use taktvale_action::{Action, Arena, Command, Id, SLOTS, Side};
+pub use taktvale_replay::{Fault, change, decode};
 
 pub const MAX_TICKS: u32 = 64;
 
@@ -141,7 +141,7 @@ impl Scenario {
             arena
                 .spawn_with_windup(f.slot, f.side, f.x, f.y, f.hp, windup)
                 .map_err(|reason| Fault {
-                    reason: Some(reason),
+                    reason: Some(reason.code()),
                     field: Some(format!("fighters[{index}]")),
                     ..Fault::new("invalid_spawn")
                 })?;
@@ -192,7 +192,7 @@ impl Scenario {
             }
             let frame = arena.step(&actions).map_err(|reason| Fault {
                 tick: Some(t),
-                reason: Some(reason),
+                reason: Some(reason.code()),
                 field: Some("commands".into()),
                 ..Fault::new("invalid_command")
             })?;

@@ -1,11 +1,9 @@
 use super::*;
-use taktvale_action::{
-    camp::{Plan, store::Store},
-    frontier::{
-        self, Mission,
-        crew::{Log, Recording},
-    },
+use taktvale_expedition::frontier::{
+    self, Mission,
+    crew::{Log, Recording},
 };
+use taktvale_settlement::{Plan, store::Store};
 
 fn request(game: &str, from: u32, through: u32) -> Value {
     json!({"version":1,"game":game,"observed":{"sample":true},"from":from,"through":through})
@@ -147,7 +145,7 @@ fn a_single_client_compares_both_writers_to_the_existing_replay_views() {
     for (game, end) in [("alder-reach", 64), ("emberford", 32)] {
         let path = tmp.0.join(game);
         if game == "alder-reach" {
-            let p = Plan::read(taktvale_action::camp::SAMPLE.as_bytes()).unwrap();
+            let p = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
             drop(Store::create(&path, p.map).unwrap());
         } else {
             expedition(&path);
@@ -309,7 +307,7 @@ fn a_lost_write_reply_is_resolved_by_recovery_without_repeating_the_write() {
         if game == "emberford" {
             expedition(&path);
         } else {
-            let p = Plan::read(taktvale_action::camp::SAMPLE.as_bytes()).unwrap();
+            let p = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
             drop(Store::create(&path, p.map).unwrap());
         }
         let req = request(game, 0, 3);
@@ -345,7 +343,7 @@ fn missing_prefixes_under_both_rules_return_the_first_unavailable_boundary() {
     let tmp = Root::new("project-short");
     let mut client = tmp.client(&["--project-store", "store"]);
     let save = invoke(&["frontier", "checkpoint", "1", "--sample"], &[], 0)["save"].take();
-    let mut plan = Plan::read(taktvale_action::camp::SAMPLE.as_bytes()).unwrap();
+    let mut plan = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
     plan.inputs.truncate(1);
     for (game, observed) in [
         ("emberford", json!({"save":save})),
@@ -374,7 +372,7 @@ fn missing_prefixes_under_both_rules_return_the_first_unavailable_boundary() {
 fn paged_previews_distinguish_the_first_delivery_from_retained_acknowledgements() {
     let tmp = Root::new("project-paged");
     let path = tmp.0.join("store");
-    let mut plan = Plan::read(taktvale_action::camp::SAMPLE.as_bytes()).unwrap();
+    let mut plan = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
     drop(Store::create(&path, plan.map.clone()).unwrap());
     plan.inputs.truncate(36);
     let ack = plan.inputs[35];
@@ -420,7 +418,7 @@ fn store_flags_cannot_mix_authorities_or_use_malformed_grants() {
 fn a_mid_batch_io_failure_requires_a_new_preview_for_only_the_remainder() {
     let tmp = Root::new("project-interrupted");
     let path = tmp.0.join("store");
-    let plan = Plan::read(taktvale_action::camp::SAMPLE.as_bytes()).unwrap();
+    let plan = Plan::read(taktvale_settlement::SAMPLE.as_bytes()).unwrap();
     Store::create(&path, plan.map.clone())
         .unwrap()
         .run_plan(&plan, 29)

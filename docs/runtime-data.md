@@ -14,7 +14,7 @@ The repository currently has several independent formats and experiments.
 | --- | --- | --- |
 | [Cook keys](../tools/assets/COOK-KEY.md), [impact](../tools/assets/COOK-IMPACT.md) and [range planning](../tools/assets/README.md#verify-selected-byte-ranges) | Identity, invalidation and selective verified retrieval | A key is a recipe identity. It cannot prove that a product exists, is valid or runs. |
 | [Compound physics](../physics/compound/COOK.md) | Cook the shared movement rig at build time. Resolve parts, materials and joints to numeric slots. | The executable embeds this small rig. No product can replace it independently. |
-| [Emberford](../action/src/frontier.rs) and [Bellback](../action/src/hunt/transcript.rs) | Deterministic commands, events and versioned replay evidence | History encoding still uses JSON. Asset cooking and changing history encodings are separate decisions. |
+| [Emberford](../action/expedition/src/frontier.rs) and [Bellback](../action/expedition/src/hunt/transcript.rs) | Deterministic commands, events and versioned replay evidence | History encoding still uses JSON. Asset cooking and changing history encodings are separate decisions. |
 
 Earlier trials cooked an encounter, an expedition, a campaign and a forest
 site. No remaining game read those products, so [ADR 0005](adr/0005-retire-old-renderers-and-samples.md)
@@ -168,7 +168,7 @@ cargo run --quiet --release --locked --manifest-path action/Cargo.toml --example
 ```
 
 Pass `-- MISSION.json` to test an edit. For rules 1 change just `rules` in
-[Emberford](../action/examples/emberford.json) to 1. For rules 3 change
+[Emberford](../action/expedition/content/emberford.json) to 1. For rules 3 change
 it to 3 and add this [plan](guardian-phases.md) at `boss.phases`.
 
 ```json

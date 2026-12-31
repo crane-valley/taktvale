@@ -13,17 +13,15 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_action::{
-    camp::{
-        Input, Item, Task,
-        store::{
-            Store,
-            session::{Client, Clock, Outcome, Race, Role},
-        },
-    },
-    frontier::{
-        Mission, SAMPLE,
-        crew::{Guest, Log},
+use taktvale_expedition::frontier::{
+    Mission, SAMPLE,
+    crew::{Guest, Log},
+};
+use taktvale_settlement::{
+    Input, Item, Task,
+    store::{
+        Store,
+        session::{Client, Clock, Outcome, Race, Role},
     },
 };
 
@@ -764,7 +762,7 @@ fn a_console_pause_collects_both_receipts_without_committing_the_input_queue() -
 
 #[test]
 fn relayed_manual_input_preserves_order_and_discards_the_uncommitted_tail() -> io::Result<()> {
-    use taktvale_action::frontier::{Button, Input as Move};
+    use taktvale_expedition::frontier::{Button, Input as Move};
     let root = Scratch::new();
     assert!(root.issue("emberford", "2", "private"));
     let new_log = || Log::new(Mission::read(SAMPLE.as_bytes()).unwrap());

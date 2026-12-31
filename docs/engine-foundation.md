@@ -29,11 +29,14 @@ root when dependency inputs change, including consumers whose own manifests
 were untouched. Keep a test that changes a transitive, platform-specific
 build dependency and requires Cargo to reject the old consumer lock.
 
-Keep distinct locks while measuring the cost of duplicate builds. A
+The rules of both games, their hosts and the action tools share one
+[workspace](../action/Cargo.toml) and lock, as
+[ADR 0010](adr/0010-one-crate-for-each-game.md) explains. Players and other
+tools keep distinct locks. A further
 [shared workspace](https://doc.rust-lang.org/cargo/reference/workspaces.html)
 would change lock ownership and the location of build products. Measure
 fresh and incremental builds, disk use, feature selection and affected
-products before grouping roots.
+products before grouping more roots.
 
 **Available evidence.** The [product graph](../tools/check/src/bin/build-report/products.json)
 adds generated data, shaders, proof staging, verification fixtures and
@@ -65,7 +68,7 @@ witness ran, that its output agrees and that the negative controls fail.
 The [build script](../action/build.rs) currently includes tooling in the
 source identity used for both [reproduction](../action/src/artifact.rs) and
 [room admission](../action/src/online/identity.rs).
-A tooling-only change can affect admission. The [save reader](../action/src/frontier/journal.rs)
+A tooling-only change can affect admission. The [save reader](../action/expedition/src/frontier/journal.rs)
 uses a mission digest for a different purpose. Preserve those meanings.
 
 | Record | Inputs and use |
@@ -75,10 +78,9 @@ uses a mission digest for a different purpose. Preserve those meanings.
 | Wire and storage | Version protocols, membership records, saves, traces and cooks separately. Admit only supported readers and routes. |
 | Presentation | Identify view settings, client assets, converters and shaders. Invalidate the affected views and products independently. |
 
-[Compare two party builds](build-evidence.md#compare-two-party-builds)
-offline. The legacy source check misses some compiled files and includes
-tooling outside the server. Compare the computed source predicate against
-the observed receipts. A missing input, a different build environment or
+The [source identity](build-evidence.md#identities-of-a-build) covers every
+file that the compiler reads for the room server. It also covers tooling
+outside the server. A missing input, a different build environment or
 insufficient evidence needs investigation. Recheck every target and route
 before mapping approved releases to profiles. The
 [rollback rehearsal](build-evidence.md#roll-back-on-disposable-copies)
@@ -115,7 +117,7 @@ recorded prefix only.
 A [separate Rust client](external-consumer.md#replay-your-own-inputs) also
 uses the same loop for its own input history. Public entry points are
 limited to read-only replay. The built-in tools keep their fixed game IDs.
-Keep the existing [mission](../action/src/frontier/mission.rs)
+Keep the existing [mission](../action/expedition/src/frontier/mission.rs)
 and [settlement brief or plan](../viewer/alder-reach/src/project.rs).
 A versioned project index may select installed rules, stable IDs, relative
 source roots, recipes, supported targets and test inputs. Reject escaping
@@ -155,8 +157,8 @@ into the existing writers on disposable copies.
 
 | Project | What the client must distinguish |
 | --- | --- |
-| Emberford | A confirmed command prefix, mission, trace and local and world clocks. The [tape](../action/src/frontier/crew/store.rs) retains three command bytes of a four-byte turn. A matching prefix alone cannot establish who submitted it. Interrupt each publication step and check the selected prefix after reopening. |
-| Alder Reach | Input cursor, durable revision, tip, receipt and delivery. The [delivery test](../action/src/camp/store/tests.rs) permits cursor 35 and revision 36 before acknowledgement. Preserve the single delivery. Apply only a valid acknowledgement under the original retention and conflict rules. |
+| Emberford | A confirmed command prefix, mission, trace and local and world clocks. The [tape](../action/expedition/src/frontier/crew/store.rs) retains three command bytes of a four-byte turn. A matching prefix alone cannot establish who submitted it. Interrupt each publication step and check the selected prefix after reopening. |
+| Alder Reach | Input cursor, durable revision, tip, receipt and delivery. The [delivery test](../action/settlement/src/store/tests.rs) permits cursor 35 and revision 36 before acknowledgement. Preserve the single delivery. Apply only a valid acknowledgement under the original retention and conflict rules. |
 
 A rejection requires proof of no durable changes. Report any partial commit
 with its exact step. If the outcome is in doubt, stop the writer, withhold
@@ -172,7 +174,7 @@ work without game-specific branches. Otherwise retain the comparison and
 the independent writers.
 
 [The local recovery comparison](project-recovery.md) keeps the native
-writers and shares [one controller](../action/src/project.rs) for lock
+writers and shares [one controller](../action/host/src/project.rs) for lock
 selection, interval checks, exact approval, progress on failure and
 the final reread check. A separate MCP session admits a single host-approved
 write attempt. The original inline catalogs have no access to these stores.

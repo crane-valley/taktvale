@@ -1,7 +1,7 @@
 use super::{Chart, PATCH, Page, flora};
 use crate::client::math::V;
 use std::{collections::BTreeMap, sync::Arc};
-use taktvale_action::wilds::Coord;
+use taktvale_expedition::wilds::Coord;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
@@ -76,7 +76,7 @@ impl Trail {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use taktvale_action::frontier::{Mission, SAMPLE, units};
+    use taktvale_expedition::frontier::{Mission, SAMPLE, units};
 
     fn sample() -> Chart {
         let m = Mission::read(SAMPLE.as_bytes()).unwrap();

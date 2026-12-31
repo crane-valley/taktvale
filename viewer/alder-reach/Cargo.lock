@@ -267,17 +267,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "taktvale-action"
-version = "0.1.0"
-dependencies = [
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "taktvale-compound",
-]
-
-[[package]]
 name = "taktvale-alder"
 version = "0.1.0"
 dependencies = [
@@ -286,10 +275,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "taktvale-action",
  "taktvale-client",
  "taktvale-localization",
  "taktvale-player",
+ "taktvale-settlement",
  "taktvale-view",
 ]
 
@@ -303,14 +292,6 @@ dependencies = [
  "taktvale-kit",
  "taktvale-shell",
  "taktvale-windows",
-]
-
-[[package]]
-name = "taktvale-compound"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -333,6 +314,15 @@ dependencies = [
 [[package]]
 name = "taktvale-gpu"
 version = "0.1.0"
+
+[[package]]
+name = "taktvale-host"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "taktvale-kit"
@@ -363,6 +353,26 @@ dependencies = [
  "taktvale-localization",
  "taktvale-shaders",
  "taktvale-view",
+]
+
+[[package]]
+name = "taktvale-replay"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "taktvale-settlement"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "taktvale-host",
+ "taktvale-replay",
 ]
 
 [[package]]

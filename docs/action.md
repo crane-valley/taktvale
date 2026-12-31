@@ -25,7 +25,7 @@ taktvale run --sample
 taktvale inspect 3 --sample
 ```
 
-In [Crossfire](../action/examples/crossfire.json), two players face one enemy. At tick 3, player 1 and the enemy both enter their second hit window. Player 1 lands a hit even though the enemy defeats that player in the same tick. The enemy falls at tick 5. Final HP in slot order is 3, 0, 0.
+In [Crossfire](../action/content/crossfire.json), two players face one enemy. At tick 3, player 1 and the enemy both enter their second hit window. Player 1 lands a hit even though the enemy defeats that player in the same tick. The enemy falls at tick 5. Final HP in slot order is 3, 0, 0.
 
 To change a goal and reproduce a failure in PowerShell, use the scenario inside the response.
 
@@ -36,7 +36,7 @@ $case | ConvertTo-Json -Depth 12 -Compress | taktvale inspect 3
 $LASTEXITCODE  # 3
 ```
 
-In Bash, pass a scenario directly with `taktvale run < action/examples/crossfire.json`. For agent access, [start the local MCP server](mcp.md). The scenario CLI reads one UTF-8 JSON document to EOF unless given `--sample`. The scenario runner opens no project files. The [artifact commands](failures.md) and [wind-up editor](windup.md) use separate files in the working directory.
+In Bash, pass a scenario directly with `taktvale run < action/content/crossfire.json`. For agent access, [start the local MCP server](mcp.md). The scenario CLI reads one UTF-8 JSON document to EOF unless given `--sample`. The scenario runner opens no project files. The [artifact commands](failures.md) and [wind-up editor](windup.md) use separate files in the working directory.
 
 ## API 1
 

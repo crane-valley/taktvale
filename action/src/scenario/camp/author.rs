@@ -39,7 +39,7 @@ fn extension_schema() -> Value {
 pub(super) fn example() -> Value {
     json!({"camp_brief":serde_json::from_str::<Value>(EXAMPLE).expect("Embedded building example"),
         "extension_schema":extension_schema(),
-        "camp_extension":serde_json::from_str::<Value>(include_str!("../../../examples/quay-lodge.json")).expect("Embedded extension"),
+        "camp_extension":serde_json::from_str::<Value>(include_str!("../../../settlement/content/quay-lodge.json")).expect("Embedded extension"),
         "brief_schema":brief_schema(),"max_brief_bytes":MAX_BYTES,"max_plan_bytes":MAX_BYTES,
         "max_inputs":MAX_ACTIONS,"stock_order":ITEMS,"cells_per_metre":4,
         "default_map":"camp sample","step_unit":"zero-based, half-open input range"})

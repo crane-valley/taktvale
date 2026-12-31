@@ -14,8 +14,8 @@ to `--edits`, keeping the brief itself for the player and packager.
 
 | Game | CLI command | Project ID | Editable input |
 | --- | --- | --- | --- |
-| [Emberford](emberford.md) | `frontier` | `emberford` | [Mission](../action/examples/emberford.json) |
-| [Alder Reach](settlement-authoring.md) | `camp` | `alder-reach` | [Brief](../action/examples/hearthstead.json) |
+| [Emberford](emberford.md) | `frontier` | `emberford` | [Mission](../action/expedition/content/emberford.json) |
+| [Alder Reach](settlement-authoring.md) | `camp` | `alder-reach` | [Brief](../action/settlement/content/hearthstead.json) |
 
 ## Start in a new directory
 
@@ -112,7 +112,7 @@ For the full request schema run `& $Cli --read-only project schema`.
 ## Edit a copy once
 
 Reduce the guardian's crash damage from 35 to 34. This leaves the
-[original mission](../action/examples/emberford.json) and saves intact.
+[original mission](../action/expedition/content/emberford.json) and saves intact.
 
 ```powershell
 & {
@@ -261,7 +261,7 @@ set -eu
 work=$(mktemp -d)
 cargo build --locked --manifest-path action/Cargo.toml --bin taktvale --target-dir "$work"
 cli="$work/debug/taktvale"
-base=$(cat action/examples/hearthstead.json)
+base=$(cat action/settlement/content/hearthstead.json)
 edited=$(printf '%s\n' "$base" | sed 's/"advance": 600/"advance": 720/')
 test "$edited" != "$base"
 "$cli" --read-only project check <<EOF

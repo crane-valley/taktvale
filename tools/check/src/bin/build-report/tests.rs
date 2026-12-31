@@ -106,23 +106,19 @@ fn presentation_tracks_cameras_and_shader_outputs_separately_from_a_client_build
     };
     let camera = "viewer/alder-reach/src/director.rs";
     capture.inputs.insert(camera.into(), digest(b"first"));
-    let a = region::identities(&capture)?;
+    let a = identity::of(&capture)?;
     capture
         .inputs
         .insert("action/src/mcp.rs".into(), digest(b"tools"));
-    let b = region::identities(&capture)?;
+    let b = identity::of(&capture)?;
     assert_ne!(a["build"], b["build"]);
     assert_eq!(a["presentation"], b["presentation"]);
     capture.inputs.insert(camera.into(), digest(b"second"));
-    let c = region::identities(&capture)?;
+    let c = identity::of(&capture)?;
     assert_ne!(b["presentation"], c["presentation"]);
     let shader = "viewer/player/world_fragment.dxil";
     capture.generated.insert(shader.into(), digest(b"code"));
-    assert_ne!(
-        c["presentation"],
-        region::identities(&capture)?["presentation"]
-    );
-    assert!(region::compare(capture, Default::default()).is_err());
+    assert_ne!(c["presentation"], identity::of(&capture)?["presentation"]);
     Ok(())
 }
 
@@ -136,11 +132,11 @@ fn installing_a_different_view_changes_only_package_and_presentation() -> Result
     captured
         .inputs
         .insert("viewer/alder-reach/src/main.rs".into(), digest(b"player"));
-    let a = region::identities(&captured)?;
+    let a = identity::of(&captured)?;
     captured.kit.as_mut().unwrap()["verified_binary"] = json!("companion");
-    assert_eq!(a["package"], region::identities(&captured)?["package"]);
+    assert_eq!(a["package"], identity::of(&captured)?["package"]);
     captured.kit.as_mut().unwrap()["files"]["cameras.json"] = json!(digest(b"moved"));
-    let b = region::identities(&captured)?;
+    let b = identity::of(&captured)?;
     assert_eq!(a["build"], b["build"]);
     assert_ne!(a["presentation"], b["presentation"]);
     assert_ne!(a["package"], b["package"]);

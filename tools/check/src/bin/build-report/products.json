@@ -1,107 +1,48 @@
 [
   {
     "id": "generated:bellback.tvcp",
-    "inputs": ["action/src/hunt/bellback.physics.json", "action/src/hunt/cook.rs"],
+    "inputs": ["action/expedition/build.rs", "action/expedition/content/bellback.physics.json"],
     "needs": ["crate:physics/compound"]
   },
   {
-    "id": "generated:frames.rs",
-    "inputs": ["action/build.rs", "action/src/schema/frames.json", "action/src/schema/generate.rs"]
+    "id": "generated:expedition/frames.rs",
+    "inputs": ["action/expedition/build.rs", "action/expedition/src/frames.json"],
+    "needs": ["crate:action/host"]
+  },
+  {
+    "id": "generated:settlement/frames.rs",
+    "inputs": ["action/settlement/build.rs", "action/settlement/src/frames.json"],
+    "needs": ["crate:action/host"]
   },
   {
     "id": "crate:action",
-    "inputs": ["action/examples/", "action/compare.schema.json", "action/scenario.schema.json"],
-    "needs": ["generated:bellback.tvcp", "generated:frames.rs"]
-  },
-  {
-    "id": "shared:project-check",
     "inputs": [
-      "action/src/check.rs",
-      "action/src/protocol.rs",
-      "action/src/scenario/project/replay.rs",
-      "action/src/scenario/project/diagnostic.rs",
-      "action/src/scenario/project/expect.rs",
-      "action/src/mcp/message.rs"
+      "action/compare.schema.json",
+      "action/content/",
+      "action/scenario.schema.json",
+      "action/sources.rs"
     ]
-  },
-  {
-    "id": "crate:action/replay",
-    "needs": ["shared:project-check"]
-  },
-  {
-    "id": "shared:wildlife",
-    "inputs": [
-      "action/src/wilds.rs",
-      "action/src/wilds/herd.rs",
-      "action/src/wilds/view.rs",
-      "action/src/space3/units.rs"
-    ]
-  },
-  {
-    "id": "crate:action/settlement",
-    "inputs": [
-      "action/src/settlement_check.rs",
-      "action/src/camp.rs",
-      "action/src/camp/brief.rs",
-      "action/src/camp/brief/work.rs",
-      "action/src/camp/economy.rs",
-      "action/src/camp/order.rs",
-      "action/src/camp/regions.rs",
-      "action/src/scenario/project/settlement.rs",
-      "action/examples/alder-reach.json",
-      "action/examples/hearthstead.json"
-    ],
-    "needs": ["shared:project-check"]
   },
   {
     "id": "crate:action/expedition",
-    "inputs": [
-      "action/src/expedition_check.rs",
-      "action/src/scenario/project/expedition.rs",
-      "action/src/frontier.rs",
-      "action/src/frontier/compose.rs",
-      "action/src/frontier/field.rs",
-      "action/src/frontier/guide.rs",
-      "action/src/frontier/journal.rs",
-      "action/src/frontier/land.rs",
-      "action/src/frontier/mission.rs",
-      "action/src/frontier/report.rs",
-      "action/src/frontier/world.rs",
-      "action/src/frontier/world/record.rs",
-      "action/src/hunt.rs",
-      "action/src/hunt/control.rs",
-      "action/src/hunt/data.rs",
-      "action/src/hunt/guardian.rs",
-      "action/src/hunt/phases.rs",
-      "action/src/hunt/strike.rs",
-      "action/src/hunt/transcript.rs",
-      "action/src/space3.rs",
-      "action/examples/emberford.json",
-      "action/examples/emberford-cues.json"
-    ],
-    "needs": ["shared:project-check", "shared:wildlife", "generated:bellback.tvcp"]
+    "inputs": ["action/expedition/content/"],
+    "needs": ["generated:bellback.tvcp", "generated:expedition/frames.rs"]
   },
   {
-    "id": "crate:action/observer",
-    "inputs": [
-      "action/src/observer.rs",
-      "action/src/wilds/feed.rs",
-      "action/src/wilds/network.rs",
-      "action/src/wilds/network/record.rs",
-      "action/examples/ridgewater.json"
-    ],
-    "needs": ["shared:wildlife"]
+    "id": "crate:action/settlement",
+    "inputs": ["action/settlement/content/"],
+    "needs": ["generated:settlement/frames.rs"]
   },
   {
-    "id": "checks:action/observer",
-    "inputs": ["action/src/wilds/network/record/tests.rs"]
-  },
-  {
-    "id": "checks:action/settlement",
-    "inputs": ["action/tests/standalone/common.rs"]
+    "id": "crate:action/space",
+    "inputs": ["action/space/content/"]
   },
   {
     "id": "checks:action/expedition",
+    "inputs": ["action/tests/standalone/common.rs"]
+  },
+  {
+    "id": "checks:action/settlement",
     "inputs": ["action/tests/standalone/common.rs"]
   },
   {
@@ -111,7 +52,7 @@
   },
   {
     "id": "shared:presentation",
-    "inputs": ["action/src/space3/units.rs", "viewer/presentation/art/", "viewer/presentation/src/"],
+    "inputs": ["action/space/src/units.rs", "viewer/presentation/art/", "viewer/presentation/src/"],
     "needs": ["generated:actors"]
   },
   {
@@ -157,7 +98,7 @@
   },
   {
     "id": "checks:formats/pack",
-    "inputs": ["action/examples/alder-reach.json", "viewer/alder-reach/scenes/alder-fair.json"]
+    "inputs": ["action/settlement/content/alder-reach.json", "viewer/alder-reach/scenes/alder-fair.json"]
   },
   {
     "id": "checks:tools/assets",
@@ -168,8 +109,10 @@
     "inputs": [
       "docs/probes-results.json", "docs/contact-results.json", "docs/movement-results.json",
       "docs/workflow-edits.json",
-      "action/src/mcp/message.rs", "action/examples/alder-reach.json",
-      "action/examples/hearthstead.json",
+      "action/replay/src/message.rs",
+      "action/settlement/content/alder-reach.json",
+      "action/settlement/content/hearthstead.json",
+      "action/sources.rs",
       "viewer/alder-reach/cameras/hearthstead.json",
       "toolchain.lock", "tools/check.sh"
     ]
@@ -240,12 +183,10 @@
   },
   {
     "id": "kit:online-server",
-    "inputs": ["action/examples/"],
     "needs": ["packer:playkit", "crate:action", "checks:action"]
   },
   {
     "id": "kit:online",
-    "inputs": ["action/examples/"],
     "needs": [
       "packer:playkit",
       "crate:viewer/alder-reach",
@@ -258,7 +199,7 @@
   },
   {
     "id": "kit:alder-reach",
-    "inputs": ["viewer/alder-reach/cameras/", "action/examples/"],
+    "inputs": ["viewer/alder-reach/cameras/"],
     "needs": ["packer:playkit", "crate:viewer/alder-reach", "crate:action", "checks:viewer/alder-reach"],
     "external": ["optional settlement brief and cameras"]
   },
@@ -270,7 +211,7 @@
   },
   {
     "id": "workflow:projects",
-    "inputs": ["action/examples/hearthstead.json", "viewer/alder-reach/cameras/hearthstead.json"],
+    "inputs": ["action/settlement/content/hearthstead.json", "viewer/alder-reach/cameras/hearthstead.json"],
     "needs": [
       "checks:tools/check", "checks:action", "crate:action/settlement", "kit:alder-reach"
     ]

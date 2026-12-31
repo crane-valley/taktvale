@@ -1,7 +1,7 @@
 use super::{REQUEST_BYTES, RESPONSE_BYTES, Request, Response, Version};
-use crate::binary::{Reader, Writer};
 use crate::{Action, Arena, Command, Event, Hit, Id, SAVE_BYTES, SLOTS};
 use std::io::{self, Read, Write};
+use taktvale_host::binary::{Reader, Writer};
 
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid session message")
@@ -18,7 +18,7 @@ fn packet(
         .ok_or(io::ErrorKind::WriteZero)?;
     let mut writer = Writer::new(payload);
     fill(&mut writer)?;
-    let size = writer.len();
+    let size = writer.used();
     if size == 0 || size + 2 > limit {
         return Err(invalid());
     }

@@ -36,7 +36,7 @@ extension outside the scope of the existing combat proofs.
    player-to-player traversal and separate knockdown and reward rules.
    On error reject the tick before publishing a new hunt state.
 
-The [movement asset](../action/src/hunt/bellback.physics.json) defines two
+The [movement asset](../action/expedition/content/bellback.physics.json) defines two
 shell shapes and four head shapes. `face-clearance` reserves space for the
 traveler's hat only on the movement channel. It cannot absorb a weapon hit.
 The controller can escape by at most 4 m horizontally after a pose change,

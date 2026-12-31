@@ -4,14 +4,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use taktvale_action::{
-    frontier::{
-        Journal, Mission, SAMPLE,
-        crew::{Placement, Recording},
-        world::{MAX_WORLD_SAVE, WorldSave},
-    },
-    space3::{Position, WorldAnchor, WorldTick},
+use taktvale_expedition::frontier::{
+    Journal, Mission, SAMPLE,
+    crew::{Placement, Recording},
+    world::{MAX_WORLD_SAVE, WorldSave},
 };
+use taktvale_space::{Position, WorldAnchor, WorldTick};
 
 struct Lab(PathBuf);
 

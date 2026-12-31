@@ -1,7 +1,5 @@
-use taktvale_action::{
-    navigation::*,
-    space3::{HEIGHT, LIMIT, METRE, Point, RADIUS, Solid},
-};
+use taktvale_space::navigation::*;
+use taktvale_space::{HEIGHT, LIMIT, METRE, Point, RADIUS, Solid};
 
 const WEST: TileId = TileId { x: -1, z: 0 };
 const EAST: TileId = TileId { x: 0, z: 0 };
@@ -612,7 +610,7 @@ fn route_cli_handles_edits_checkpoint_and_stale_inputs() {
     use serde_json::Value;
     use std::{fs, path::Path, process::Command};
     let exe = env!("CARGO_BIN_EXE_taktvale-party");
-    let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/log-crossing.json");
+    let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("space/content/log-crossing.json");
     let check = std::env::temp_dir().join(format!("route-checkpoint-{}.json", std::process::id()));
     assert!(!check.exists());
     let file = check.to_str().unwrap();

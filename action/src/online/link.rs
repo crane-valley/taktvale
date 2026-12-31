@@ -4,10 +4,6 @@ use super::{
     invalid,
     transport::{self, Inbox, Route, Wire},
 };
-use crate::{
-    admission::{Admission, Permit},
-    replication::Feed,
-};
 use std::{
     io::{self, ErrorKind, Read},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
@@ -19,6 +15,8 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+use taktvale_host::admission::{Admission, Permit};
+use taktvale_host::replication::Feed;
 
 const SEATS: usize = 4;
 const WORKERS: usize = 24;
@@ -159,10 +157,7 @@ fn admit(
     drop(handshake);
     transport::start(&mut channel)?;
     let active = open.upgrade().ok_or_else(|| invalid("Game stopped"))?;
-    let permit = Permit {
-        seat,
-        channel: Arc::downgrade(&tunnel),
-    };
+    let permit = Permit::new(seat, Arc::downgrade(&tunnel));
     let (local, server) = socket_pair()?;
     tx.try_send((server, permit))
         .map_err(|_| invalid("Game admission queue full"))?;

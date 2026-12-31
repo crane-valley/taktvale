@@ -1,15 +1,13 @@
-pub(super) mod expedition;
-mod replay;
 mod schema;
-mod settlement;
 mod store;
 
 use super::Fault;
-use replay::{MAX_BYTES, Replay, Run};
 pub(crate) use schema::{request_schema, store_schema};
 use serde_json::{Value, json};
 use std::io::Read;
-use taktvale_action::{camp, frontier};
+use taktvale_expedition::{frontier, replay::Expedition};
+use taktvale_replay::{MAX_BYTES, Replay, Run, classify, parse, run};
+use taktvale_settlement::{self as camp, replay::Settlement};
 
 pub(crate) const MAX_BOUNDARY: u32 = frontier::MAX_TICKS;
 const _: () = assert!(MAX_BYTES == 2 * frontier::world::MAX_WORLD_SAVE + 4096);
@@ -21,8 +19,8 @@ enum Operation<'a> {
 
 impl Operation<'_> {
     fn execute<R: store::Source>(self, request: &Value) -> Result<(u8, Value), Fault> {
-        replay::classify::<R>(match self {
-            Self::Replay(at) => replay::run::<R>(request, at),
+        classify::<R>(match self {
+            Self::Replay(at) => run::<R>(request, at),
             Self::Store(operation) => operation.execute::<R>(request),
         })
     }
@@ -52,16 +50,16 @@ pub fn execute(
                 "request":{"version":1,"game":game,"observed":{(kind):source}}}),
             ));
         }
-        _ => Operation::Replay(replay::parse(args)?),
+        _ => Operation::Replay(parse(args)?),
     };
     let extra: &[&str] = match &operation {
         Operation::Replay(_) => &["expected", "expect"],
         Operation::Store(_) => &["from", "through"],
     };
-    let request = replay::request(input, extra)?;
+    let request = taktvale_replay::request(input, extra)?;
     match request["game"].as_str() {
-        Some("emberford") => operation.execute::<expedition::Expedition>(&request),
-        Some("alder-reach") => operation.execute::<settlement::Settlement>(&request),
+        Some("emberford") => operation.execute::<Expedition>(&request),
+        Some("alder-reach") => operation.execute::<Settlement>(&request),
         _ => Err(Fault::new("unsupported_game")),
     }
 }

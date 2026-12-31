@@ -237,7 +237,7 @@ fn layout(name: &str, objects: &[&[u8]]) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let map = include_bytes!("../../../action/examples/alder-reach.json");
+    let map = include_bytes!("../../../action/settlement/content/alder-reach.json");
     let scene = include_bytes!("../../../viewer/alder-reach/scenes/alder-fair.json");
     let mut records = Vec::with_capacity(16 * PAGE);
     for i in 0..(16 * PAGE / 16) as u32 {

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn scene() -> Value {
-    serde_json::from_str(include_str!("../../examples/lantern-tor.json")).unwrap()
+    serde_json::from_str(include_str!("../../space/content/lantern-tor.json")).unwrap()
 }
 
 fn request(op: &str, case: &Value, code: i32) -> Value {
@@ -192,7 +192,7 @@ fn placement_returns_a_replayable_scene_and_a_full_width_clock() {
 
 #[test]
 fn placement_refuses_overflow_and_bad_inputs_before_returning_a_scene() {
-    use taktvale_action::space3::LIMIT;
+    use taktvale_space::LIMIT;
     let late = (u64::MAX - 305).to_string();
     for (x, t, code) in [
         ("0", &late[..], "tick_overflow"),

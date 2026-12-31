@@ -2,7 +2,7 @@ use crate::{director, places};
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
-use taktvale_action::camp::{
+use taktvale_settlement::{
     Camp, MAX_BYTES, Plan, SAMPLE,
     brief::{Brief, EXAMPLE},
 };

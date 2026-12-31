@@ -180,9 +180,9 @@ on behalf of another player returned `forbidden`. Replaying the observed
 inputs reproduced the exported save. Replaying the server recording
 reproduced its tip as well.
 
-Run `cargo test --locked --manifest-path action/Cargo.toml --test settlement_session`
+Run `cargo test --locked --manifest-path action/settlement/Cargo.toml --features host --test session`
 for socket, reconnect and restart cases. Run
-`cargo test --locked --manifest-path action/Cargo.toml --lib camp::store::session`
+`cargo test --locked --manifest-path action/settlement/Cargo.toml --features host --lib store::session`
 for frame validation, a corrupt update and an interruption between
 receipt delivery and acknowledgement. These tests do not cover separate
 physical machines, a public network or migration of the live writer.

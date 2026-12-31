@@ -10,7 +10,7 @@ secondary motion. A shared asset does not grant cosmetic animation authority
 over movement or hits.
 
 This prototype targets reproducible CPU queries on Windows x64 and a
-headless Linux host. The [existing controller](../../action/src/space3.rs)
+headless Linux host. The [existing controller](../../action/space/src/lib.rs)
 supports static axis-aligned solids. Its units and axis order are retained.
 Approximating an entire creature with one of those boxes would close the
 passage beneath its body. Per-bone primitives preserve that passage.

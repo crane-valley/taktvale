@@ -1,5 +1,5 @@
 use super::{MAX_WORLD_SAVE, Path, Result, Value, json, read};
-use taktvale_action::frontier::world::{WorldSave, handoff};
+use taktvale_expedition::frontier::world::{WorldSave, handoff};
 
 fn world(file: &str) -> Result<WorldSave> {
     Ok(WorldSave::read(&read(Path::new(file), MAX_WORLD_SAVE)?)?)

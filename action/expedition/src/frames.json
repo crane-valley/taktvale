@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "endian": "little",
+  "frames": [
+    {
+      "name": "ExpeditionSubmission",
+      "version": 1,
+      "bytes": 9,
+      "fields": [
+        { "id": 1, "name": "binding", "offset": 0, "type": "u32" },
+        { "id": 2, "name": "tick", "offset": 4, "type": "u32" },
+        { "id": 3, "name": "code", "offset": 8, "type": "u8" }
+      ]
+    }
+  ]
+}

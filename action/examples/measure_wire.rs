@@ -2,11 +2,11 @@ use serde_json::{Value, json};
 use std::{hint::black_box, time::Instant};
 use taktvale_action::{
     Action, Arena, Command, Side,
-    frontier::{Button as ActionButton, Input, crew},
-    hunt::{Button, Command as Move, Orders},
-    party,
     wire::{Request, Response},
 };
+use taktvale_expedition::frontier::{Button as ActionButton, Input, crew};
+use taktvale_expedition::hunt::{Button, Command as Move, Orders};
+use taktvale_expedition::party;
 
 const BATCH: u32 = 25_000;
 const SAMPLES: usize = 51;

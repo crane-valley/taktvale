@@ -1,6 +1,6 @@
 # Per-connection observation deltas
 
-[Design](design.md#shared-schemas-and-serialization) · [Roadmap](roadmap.md#serialization-and-replication) · [Rust API](../action/src/replication.rs)
+[Design](design.md#shared-schemas-and-serialization) · [Roadmap](roadmap.md#serialization-and-replication) · [Rust API](../action/host/src/replication.rs)
 
 Use this optional feed to follow one viewpoint without replaying the whole
 world. A late sample can replace an earlier one. Keep sending every accepted
@@ -77,7 +77,7 @@ with a new subscription.
 
 ## Choose a view
 
-[Projection](../action/src/replication/projection.rs) fixes the game, seat
+[Projection](../action/host/src/replication/projection.rs) fixes the game, seat
 and payload limit for the life of a connection. The host selects from
 committed state. Rank the owner first, then an in-range boss, other players
 and nearby objects. Break ties by squared horizontal distance, kind and ID.
@@ -130,7 +130,7 @@ or asks for a full image after `request_full`.
    keep the last display and request a full image. The image timestamp
    identifies a sample, never the current input or delivery tip.
 
-The [loopback feed](../action/src/replication/live.rs) admits at most eight observers
+The [loopback feed](../action/host/src/replication/live.rs) admits at most eight observers
 apart from the game peers. Each has one pending reply. The nonblocking
 host processes at most one read and one write per peer per pass, with
 at least 50 ms between serviced requests. An unfinished request or write
@@ -147,7 +147,7 @@ might be waiting for game receipts.
 
 ## Wire format
 
-[The codec](../action/src/replication/wire.rs) uses the same
+[The codec](../action/host/src/replication/wire.rs) uses the same
 [bounded fields](wire-schema.md#checked-binary-io) as the command codecs.
 The variable observation body has its own version. No command schema,
 save, cooked data, exact session frame or game receipt format changes.
@@ -180,12 +180,12 @@ All integers are little endian.
 Run from the repository root with a managed target on Windows and Linux.
 
 ```sh
-cargo test --locked --manifest-path action/Cargo.toml --lib replication:: -- --nocapture
+cargo test --locked --manifest-path action/host/Cargo.toml --lib replication:: -- --nocapture
 cargo test --locked --manifest-path action/Cargo.toml --test observations
-cargo test --locked --manifest-path action/Cargo.toml --features online-play --lib replication::
+cargo test --locked --manifest-path action/host/Cargo.toml --features online --lib replication::
 ```
 
-The [replay test](../action/src/replication/tests/replay.rs) samples seats
+The [replay test](../action/tests/observation_replay.rs) samples seats
 1 and 4 with 512-byte budgets. Sample at zero, every third tick and the
 last of 3,518 expedition turns. For the settlement sample at zero and after
 each of 83 inputs, including acknowledgements. A third viewer with a

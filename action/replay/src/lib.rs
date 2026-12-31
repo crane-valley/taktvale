@@ -1,19 +1,19 @@
 //! Bounded, read-only replay for a statically linked project adapter.
-//! Use `evaluate` for an in-process request, or return `run_cli::<Adapter>()`
+//! Use [`evaluate`] for an in-process request, or return `run_cli::<Adapter>()`
 //! from a dedicated binary. The adapter owns source validation and game rules.
 //! No file selection, store recovery, write grants or game dependencies.
-#[path = "../../src/check.rs"]
 mod check;
-#[path = "../../src/mcp/message.rs"]
+mod diagnostic;
+mod expect;
 mod message;
-#[path = "../../src/protocol.rs"]
 mod protocol;
-#[path = "../../src/scenario/project/replay.rs"]
 mod replay;
 
 pub use check::{evaluate, main as run_cli};
-pub use protocol::{Fault, decode, digest};
-pub use replay::{MAX_BYTES, Replay, diagnostic::read as read_source};
+pub use diagnostic::read as read_source;
+pub use message::Unique;
+pub use protocol::{Fault, change, decode, digest, mismatch, read_input, response, segment};
+pub use replay::{MAX_BYTES, Replay, Run, classify, parse, request, run};
 
 #[test]
 fn a_copied_state_difference_keeps_the_adapters_float_value() {

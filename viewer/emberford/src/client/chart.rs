@@ -8,10 +8,8 @@ use crate::client::{
 };
 use std::f32::consts::PI;
 pub use stream::Trail;
-use taktvale_action::{
-    frontier::{Kind, Land as Map, PropKind, units},
-    wilds::{Coord, region},
-};
+use taktvale_expedition::frontier::{Kind, Land as Map, PropKind, units};
+use taktvale_expedition::wilds::{Coord, region};
 use taktvale_player::horizon;
 use taktvale_view::basin::{fade, hash, interpolate};
 

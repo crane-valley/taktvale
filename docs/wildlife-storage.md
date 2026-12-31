@@ -16,7 +16,7 @@ drive. Keep the plan with the save when moving it to a different machine.
 cargo build --locked --manifest-path action/Cargo.toml --release --bin taktvale-party
 $Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'action/target' }
 $Party = Join-Path $Target 'release/taktvale-party.exe'
-$Route = @('wilds','action/examples/ridgewater.json')
+$Route = @('wilds','action/expedition/content/ridgewater.json')
 $Half = & $Party @Route save 512 Valley | ConvertFrom-Json
 $Asleep = & $Party @Route region -2 0 Valley | ConvertFrom-Json
 $Asleep.region.animals | Select-Object -First 2
@@ -105,10 +105,10 @@ Linux. The opposite direction produced identical files. Both sides
 matched on seven reports including the frozen and active views, the
 retry and the full replay. Five groups woke from the saved pack. The
 restart stepped 373,824 animals. Continuous replay stepped 784,392.
-The selected pack held 11,088 bytes. The [in-memory fixture](../action/tests/wilds.rs)
+The selected pack held 11,088 bytes. The [in-memory fixture](../action/expedition/tests/wilds.rs)
 has the same schedule and world digests.
 
-The [storage tests](../action/src/wilds/sleep/tests.rs) compare individual
+The [storage tests](../action/expedition/src/wilds/sleep/tests.rs) compare individual
 animals and encoded feed inputs during repeated diagonal crossings.
 They terminate a child writer after the active groups, after pack sync
 and at three stages of index publication. After each stop they check the

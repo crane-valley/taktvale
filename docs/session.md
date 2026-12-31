@@ -1,6 +1,6 @@
 # Multiplayer input replay
 
-Use the [action CLI](action.md#run-and-inspect) or the read-only `taktvale_session` MCP tool to test delivery faults before connecting a transport. The included [two-player encounter](../action/examples/session.json) should produce exactly the same combat frames as uninterrupted Crossfire.
+Use the [action CLI](action.md#run-and-inspect) or the read-only `taktvale_session` MCP tool to test delivery faults before connecting a transport. The included [two-player encounter](../action/content/session.json) should produce exactly the same combat frames as uninterrupted Crossfire.
 
 ```powershell
 $result = taktvale session --sample | ConvertFrom-Json
@@ -9,7 +9,7 @@ $result.decisions[4]
 $result.scenario | ConvertTo-Json -Depth 16 -Compress | taktvale run
 ```
 
-In Bash, use `taktvale session < action/examples/session.json` from the repository root. Get the script schema and editable sample from `taktvale schema` under `session`. With MCP, omit `script` for the sample or send a complete script. Follow [pagination](mcp.md#transport-and-results) for large results.
+In Bash, use `taktvale session < action/content/session.json` from the repository root. Get the script schema and editable sample from `taktvale schema` under `session`. With MCP, omit `script` for the sample or send a complete script. Follow [pagination](mcp.md#transport-and-results) for large results.
 
 ## Read the result
 

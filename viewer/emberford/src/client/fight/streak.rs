@@ -1,7 +1,7 @@
 use super::{Effect, aim, units};
 use crate::client::{math::*, mesh::*, wind::Gust};
 use std::f32::consts::{PI, TAU};
-use taktvale_action::hunt::{Check, Hunt, Member, Zone};
+use taktvale_expedition::hunt::{Check, Hunt, Member, Zone};
 
 #[derive(Clone, Copy)]
 pub struct Contact {

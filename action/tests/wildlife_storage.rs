@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use std::{env, fs, path::Path, process::Command};
-use taktvale_action::wilds::{Plan, SAMPLE, World};
+use taktvale_expedition::wilds::{Plan, SAMPLE, World};
 
 #[test]
 fn stop_on_the_ridge_and_resume_both_frozen_and_active_herds() {
@@ -12,7 +12,7 @@ fn stop_on_the_ridge_and_resume_both_frozen_and_active_herds() {
             .args([
                 "wilds",
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("examples/ridgewater.json")
+                    .join("expedition/content/ridgewater.json")
                     .to_str()
                     .unwrap(),
             ])

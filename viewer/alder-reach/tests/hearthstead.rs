@@ -4,7 +4,7 @@ use std::process::Command;
 const CAMERA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cameras/hearthstead.json");
 const BRIEF: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../action/examples/hearthstead.json"
+    "/../../action/settlement/content/hearthstead.json"
 );
 const FINAL: &str = "15b7654a4174e4e32731cca0bdca1297163ed44fede35705f327b4365b2c969d";
 

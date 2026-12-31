@@ -6,10 +6,6 @@ use std::{collections::BTreeSet, env, path::Path, process::Command};
 // inventory to the index, including additions and deletions in the merge.
 const ROOTS: &[&str] = &[
     "action",
-    "action/expedition",
-    "action/observer",
-    "action/replay",
-    "action/settlement",
     "client",
     "formats/pack",
     "localization",
@@ -39,6 +35,11 @@ const VIA_CHECK: &[(&str, &str)] = &[
 ];
 
 const MEMBERS: &[&str] = &[
+    "action/expedition",
+    "action/host",
+    "action/replay",
+    "action/settlement",
+    "action/space",
     "client/first",
     "render/frame",
     "render/gpu",
@@ -68,13 +69,14 @@ fn inventory(tracked: &str) -> Result<()> {
 pub struct ProductionTree {
     root: String,
     target: &'static str,
+    features: Vec<&'static str>,
     local_packages: Vec<String>,
 }
 
 pub fn dependencies(root: &Path) -> Result<Vec<ProductionTree>> {
     let mut trees = Vec::new();
-    for package in ROOTS {
-        if products::policy(package).is_some() {
+    for package in ROOTS.iter().chain(MEMBERS) {
+        if !products::policies(package).is_empty() {
             trees.extend(resolve(root, package, true)?);
         }
     }
@@ -94,7 +96,8 @@ fn resolve(root: &Path, package: &str, frozen: bool) -> Result<Vec<ProductionTre
         cargo
     };
     let mut trees = Vec::new();
-    if let Some(policy) = products::policy(package) {
+    let policies = products::policies(package);
+    if !policies.is_empty() {
         // The Linux job also resolves the Windows player, including target-only
         // edges. Conditional build tools still follow the actual build host.
         const WINDOWS: &str = "x86_64-pc-windows-msvc";
@@ -103,7 +106,10 @@ fn resolve(root: &Path, package: &str, frozen: bool) -> Result<Vec<ProductionTre
         } else {
             &[WINDOWS]
         };
-        for &target in targets {
+        for (policy, &target) in policies
+            .iter()
+            .flat_map(|policy| targets.iter().map(move |target| (policy, target)))
+        {
             let data = resolution(
                 tree().args([
                     "--target",
@@ -113,7 +119,9 @@ fn resolve(root: &Path, package: &str, frozen: bool) -> Result<Vec<ProductionTre
                     "--prefix",
                     "none",
                     "--format",
-                    "{p}",
+                    "{p}\t{f}",
+                    "--features",
+                    &policy.features.join(","),
                 ]),
                 &manifest,
             )?;
@@ -123,6 +131,7 @@ fn resolve(root: &Path, package: &str, frozen: bool) -> Result<Vec<ProductionTre
             trees.push(ProductionTree {
                 root: package.to_owned(),
                 target,
+                features: policy.features.to_vec(),
                 local_packages,
             });
         }
@@ -155,7 +164,10 @@ fn resolution(cargo: &mut Command, manifest: &str) -> Result<Vec<u8>> {
 
 pub fn check(root: &Path, frozen: bool) -> Result<()> {
     let mut failures = Vec::new();
-    for package in ROOTS {
+    let products = MEMBERS
+        .iter()
+        .filter(|package| !products::policies(package).is_empty());
+    for package in ROOTS.iter().chain(products) {
         if let Err(error) = resolve(root, package, frozen) {
             failures.push(format!("{error:#}"));
         }
@@ -268,8 +280,8 @@ mod tests {
     fn a_locked_windows_only_path_dependency_cannot_bypass_the_check() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
-        let package = "action/settlement";
-        for (dir, name) in [(package, "taktvale-settlement-check"), ("other", "helper")] {
+        let package = "action/replay";
+        for (dir, name) in [(package, "taktvale-replay"), ("other", "helper")] {
             fs::create_dir_all(root.join(dir).join("src"))?;
             fs::write(root.join(dir).join("src/lib.rs"), "")?;
             fs::write(

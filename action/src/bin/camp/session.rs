@@ -5,7 +5,7 @@ use std::{
     sync::mpsc,
     thread,
 };
-use taktvale_action::camp::{
+use taktvale_settlement::{
     Task,
     brief::{Brief, EXAMPLE},
     store::session::{Client, Clock, Guide, Role, Server, endpoint},
@@ -78,7 +78,7 @@ pub(super) fn serve(args: &[String]) -> Result<Value> {
     };
     let mut server = Server::bind(store, addr, clock)?;
     let observations = observe
-        .map(|port| server.enable_observations(port, taktvale_action::replication::DEFAULT_GRACE))
+        .map(|port| server.enable_observations(port, taktvale_host::replication::DEFAULT_GRACE))
         .transpose()?;
     let output = if let Some((path, plan)) = recording {
         server.record(plan)?;

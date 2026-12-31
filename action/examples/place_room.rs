@@ -4,10 +4,8 @@ use std::{
     ffi::OsString,
     io::{self, Read, Write},
 };
-use taktvale_action::{
-    room3::{MAX_BYTES, Reject, Room, SAMPLE},
-    space3::Position,
-};
+use taktvale_space::Position;
+use taktvale_space::room3::{MAX_BYTES, Reject, Room, SAMPLE};
 
 fn place(args: &[OsString], input: impl Read) -> Result<Vec<u8>, Box<dyn Error>> {
     let [x, y, z, options @ ..] = args else {
@@ -59,7 +57,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use taktvale_action::{room3::Leg, space3::LIMIT};
+    use taktvale_space::LIMIT;
+    use taktvale_space::room3::Leg;
 
     #[test]
     fn sample_and_stdin_produce_the_same_replayable_scene() {

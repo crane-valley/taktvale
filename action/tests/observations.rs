@@ -8,19 +8,18 @@ use std::{
     thread,
     time::Duration,
 };
-use taktvale_action::{
-    camp::{
-        self,
-        store::{
-            Store,
-            session::{Client, Clock, Outcome, Role, Server, endpoint},
-        },
+use taktvale_expedition::frontier::{
+    self,
+    crew::{Guest, Host, Log},
+};
+use taktvale_host::replication::{MAX_BYTES, MIN_BYTES, Subscriber, Subscription, Update};
+use taktvale_settlement::observe::Snapshot;
+use taktvale_settlement::{
+    self,
+    store::{
+        Store,
+        session::{Client, Clock, Outcome, Role, Server, endpoint},
     },
-    frontier::{
-        self,
-        crew::{Guest, Host, Log},
-    },
-    replication::{Game, MAX_BYTES, MIN_BYTES, Source, Subscriber, Subscription, Update},
 };
 
 fn during_lobby<T: Send>(
@@ -50,16 +49,13 @@ fn expedition_observers_do_not_occupy_seats_or_change_the_recording() -> io::Res
 
     let mut slow = TcpStream::connect(("127.0.0.1", feed))?;
     slow.write_all(b"TV")?;
-    let sub = Subscription::new(Game::Emberford, 1, MAX_BYTES)?;
+    let sub = Subscription::new(&taktvale_expedition::observe::SCOPE, 1, MAX_BYTES)?;
     let (mut camera, first) = during_lobby(&mut host, || Subscriber::connect(feed, sub))?;
     assert!(matches!(
         first.update,
         Some(Update::Applied { baseline: 0, .. })
     ));
-    assert_eq!(
-        *camera.view(),
-        sub.project(Source::Emberford(host.log().game()))?
-    );
+    assert_eq!(*camera.view(), sub.project(host.log().game())?);
     let command = during_lobby(&mut host, || {
         Command::new(env!("CARGO_BIN_EXE_taktvale-party"))
             .args(["observe", "emberford", &feed.to_string(), "4", "64", "2"])
@@ -95,10 +91,7 @@ fn expedition_observers_do_not_occupy_seats_or_change_the_recording() -> io::Res
         update.update,
         Some(Update::Applied { baseline: 1, .. })
     ));
-    assert_eq!(
-        *camera.view(),
-        sub.project(Source::Emberford(host.log().game()))?
-    );
+    assert_eq!(*camera.view(), sub.project(host.log().game())?);
     let closing = thread::spawn(move || -> io::Result<_> {
         while !camera.poll()?.ended {}
         assert!(camera.poll().is_err());
@@ -108,7 +101,7 @@ fn expedition_observers_do_not_occupy_seats_or_change_the_recording() -> io::Res
         assert_eq!(host.advance(None)?.players, 3);
     }
     let seen = closing.join().unwrap()?;
-    let expected = sub.project(Source::Emberford(host.log().game()))?;
+    let expected = sub.project(host.log().game())?;
     assert_eq!(seen.phase, expected.phase);
     assert_eq!(seen.actors, expected.actors);
     assert_eq!(guest.join().unwrap()?, host.log().save());
@@ -139,13 +132,16 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
     fs::create_dir(&root)?;
     let owner = Scratch(root);
     let path = owner.0.join("world");
-    let plan = camp::Plan::read(include_bytes!("frame_schema/published/hearthstead.json")).unwrap();
+    let plan = taktvale_settlement::Plan::read(include_bytes!(
+        "../settlement/tests/published/hearthstead.json"
+    ))
+    .unwrap();
     let store = Store::create(&path, plan.map.clone())?;
     let mut server = Server::bind(store, endpoint("127.0.0.1:0")?, Clock::Guided)?;
     let port = server.enable_observations(0, Duration::from_secs(2))?;
     let addr = server.local_addr()?;
-    let sub = Subscription::new(Game::Alder, 1, MAX_BYTES)?;
-    let other = Subscription::new(Game::Alder, 4, 128)?;
+    let sub = Subscription::new(&taktvale_settlement::observe::SCOPE, 1, MAX_BYTES)?;
+    let other = Subscription::new(&taktvale_settlement::observe::SCOPE, 4, 128)?;
     let (shutdown, stop) = mpsc::channel::<()>();
     let tip = thread::scope(|scope| -> io::Result<_> {
         let host = scope.spawn(move || {
@@ -158,7 +154,11 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         assert!(initial.payload_bytes <= 128);
         assert_ne!(one.view(), four.view());
         assert!(
-            Subscriber::connect(port, Subscription::new(Game::Emberford, 1, MAX_BYTES)?).is_err()
+            Subscriber::connect(
+                port,
+                Subscription::new(&taktvale_expedition::observe::SCOPE, 1, MAX_BYTES)?
+            )
+            .is_err()
         );
         let mut builder = Client::join(addr, Role::Builder(1))?;
         let before = builder.replica().tip();
@@ -172,7 +172,10 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         ));
         assert_eq!(
             *one.view(),
-            sub.project(Source::Alder(builder.replica().camp(), 1))?
+            sub.project(&Snapshot {
+                camp: builder.replica().camp(),
+                cursor: 1
+            })?
         );
         four.request_full();
         let sample = four.poll()?;
@@ -182,7 +185,10 @@ fn settlement_views_follow_commits_without_delivering_or_repeating_an_order() ->
         ));
         assert_eq!(
             *four.view(),
-            other.project(Source::Alder(builder.replica().camp(), 1))?
+            other.project(&Snapshot {
+                camp: builder.replica().camp(),
+                cursor: 1
+            })?
         );
         drop(one);
         let (mut next, sample) = Subscriber::connect(port, sub)?;

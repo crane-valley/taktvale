@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use std::{env, fs, path::Path, time::Instant};
-use taktvale_action::wilds::{
+use taktvale_expedition::wilds::{
     Leg, Path as Route, Plan, RADIUS, SIDE, World,
     sleep::{Operation, run},
 };

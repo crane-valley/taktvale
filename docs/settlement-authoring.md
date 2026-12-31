@@ -2,7 +2,7 @@
 
 **Hearthstead** is a short [Alder Reach](alder-reach.md) project. One builder raises a storehouse, a second makes an axe and delivers two boards, a third uses the boards to build a cabin and the fourth carries stone for the cooking fire. The crew then assembles near shelter before the first hunger check.
 
-An agent can work entirely through the [read-only CLI or MCP tools](mcp.md). Edit the [brief](../action/examples/hearthstead.json) and keep the resulting version 1 plan for playback. The authoring step computes every position, generation, sequence number, receipt and acknowledgement using the same rules as ordinary play. It grants no items.
+An agent can work entirely through the [read-only CLI or MCP tools](mcp.md). Edit the [brief](../action/settlement/content/hearthstead.json) and keep the resulting version 1 plan for playback. The authoring step computes every position, generation, sequence number, receipt and acknowledgement using the same rules as ordinary play. It grants no items.
 
 To [extend an existing village](village-extension.md), use `camp_extension` and `extension_schema` from `camp brief`. Preview against a closed save, then publish a new branch with `taktvale-camp extend`.
 
@@ -12,7 +12,7 @@ Build the [action CLI](development.md) and put it on your path. From the reposit
 
 ```sh
 taktvale --read-only camp brief
-taktvale --read-only camp compose < action/examples/hearthstead.json
+taktvale --read-only camp compose < action/settlement/content/hearthstead.json
 ```
 
 The first command returns an editable `camp_brief` and `brief_schema`. Send just the brief to the second command. The following smaller brief also works. The default map supplies the recipes, four spawns and renewable nodes from `camp sample`. Its recorded inputs are ignored.
@@ -34,7 +34,7 @@ For MCP, call `taktvale_camp_brief` and pass its `camp_brief` field to `taktvale
 
 ## Play the brief directly
 
-The [Windows settlement player](alder-player.md) reads a brief and a camera plan directly. Use `taktvale-alder cameras end viewer/alder-reach/cameras/hearthstead.json --brief action/examples/hearthstead.json` to check the final shot targets on Windows or Linux. On Windows, replace `cameras end` with `shots end` and insert a fresh directory name after the camera file to render the village.
+The [Windows settlement player](alder-player.md) reads a brief and a camera plan directly. Use `taktvale-alder cameras end viewer/alder-reach/cameras/hearthstead.json --brief action/settlement/content/hearthstead.json` to check the final shot targets on Windows or Linux. On Windows, replace `cameras end` with `shots end` and insert a fresh directory name after the camera file to render the village.
 
 ## Replay, extend or inspect
 
@@ -44,7 +44,7 @@ Here is a complete example for a shell with `jq`. Use a fresh directory for outp
 
 ```sh
 mkdir hearthstead
-taktvale --read-only camp compose < action/examples/hearthstead.json > hearthstead/product.json
+taktvale --read-only camp compose < action/settlement/content/hearthstead.json > hearthstead/product.json
 jq -ec .plan hearthstead/product.json > hearthstead/plan.json
 taktvale --read-only camp run < hearthstead/plan.json
 taktvale --read-only camp inspect 36 < hearthstead/plan.json
@@ -81,4 +81,4 @@ The builder moves by at most eight cells per axis toward a target until in reach
 
 The twelve sample steps produce 41 accepted orders, 41 acknowledgements and one clock advance, with seven chunk crossings and no refusals. Windows x64 and Linux x86-64 under WSL produced matching plans and replay reports. Exports matched byte for byte at boundaries 0, 13, 14, 37, 38, 45, 46, 58, 67, 68, 74, 82 and 83. Imports on the opposite OS followed by replay to 83 matched the uninterrupted final export in both directions. At boundary 37 the Linux export resumed on Windows and produced the same two 1920 × 1080 pixel digests as a direct replay at 83. The reference player used Vulkan on an RTX 4070 Ti. This tests closed saves on one PC. Live replication and multi-machine play are separate tests.
 
-Run `cargo test --locked --manifest-path action/Cargo.toml --test camp_brief` and `cargo test --locked --manifest-path action/Cargo.toml --test cli -- settlement_steps` to check the compiler and its tool contract.
+Run `cargo test --locked --manifest-path action/settlement/Cargo.toml --test brief` and `cargo test --locked --manifest-path action/Cargo.toml --test cli -- settlement_steps` to check the compiler and its tool contract.

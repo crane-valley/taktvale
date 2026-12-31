@@ -7,7 +7,7 @@ output path, network address or command to run.
 
 ## Start with a small outline
 
-[Saltwind Watch](../action/examples/saltwind-watch.json) sends four
+[Saltwind Watch](../action/expedition/content/saltwind-watch.json) sends four
 couriers to relight the ferry lamps. They can salvage the flooded landing
 or recover signal glass in the crags. Only the second route opens the
 sea gate.
@@ -69,7 +69,7 @@ A new catalog calls for reviewing its presets and repeating the survey.
 ### Lay out a valley
 
 Take `valley_outline` from the same outline tool and send it back as
-`campaign_outline`. [The Reedglass Run](../action/examples/reedglass.json)
+`campaign_outline`. [The Reedglass Run](../action/expedition/content/reedglass.json)
 uses two landscapes for three chapters. After the ferry, the party can
 take the spillway or return to the same landing with a different guardian.
 Each chapter starts a fresh mission. The depot and campaign clock carry

@@ -16,10 +16,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_action::{
-    hunt::{Hunt, MAX_BYTES, MAX_TICKS, SAMPLE, Script},
-    party::{Client, Host, Timeline},
-};
+use taktvale_expedition::hunt::{Hunt, MAX_BYTES, MAX_TICKS, SAMPLE, Script};
+use taktvale_expedition::party::{Client, Host, Timeline};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -109,7 +107,7 @@ fn period(ticks: u32) -> Duration {
     Duration::from_nanos(u64::from(ticks) * 1_000_000_000 / 60)
 }
 fn play(h: &mut Host, paced: bool, hosted: bool) -> Result<Value> {
-    h.wait_for_players(taktvale_action::party::LOBBY_BUDGET)?;
+    h.wait_for_players(taktvale_host::socket::LOBBY_BUDGET)?;
     let first = h.timeline().boundary();
     let mut times = Vec::with_capacity((h.timeline().hunt().script().ticks - first) as usize);
     let mut missed = 0;
@@ -250,13 +248,13 @@ fn replay(path: &Path, tick: Option<&str>) -> Result<Value> {
 }
 
 fn observe(args: &[String]) -> Result<Value> {
-    use taktvale_action::replication::{Game, Subscriber, Subscription};
+    use taktvale_host::replication::{Subscriber, Subscription};
     let [game, port, seat, bytes, count] = args else {
         return Err("Expected observe emberford|alder PORT SEAT BYTES SAMPLES".into());
     };
-    let game = match game.as_str() {
-        "emberford" => Game::Emberford,
-        "alder" => Game::Alder,
+    let scope = match game.as_str() {
+        "emberford" => &taktvale_expedition::observe::SCOPE,
+        "alder" => &taktvale_settlement::observe::SCOPE,
         _ => return Err("Unknown observation game".into()),
     };
     let count: u32 = count.parse()?;
@@ -264,7 +262,7 @@ fn observe(args: &[String]) -> Result<Value> {
         return Err("Expected 1 to 36000 observation samples".into());
     }
     let seat = seat.parse()?;
-    let sub = Subscription::new(game, seat, bytes.parse()?)?;
+    let sub = Subscription::new(scope, seat, bytes.parse()?)?;
     let (mut reader, first) = Subscriber::connect(port.parse()?, sub)?;
     let mut output = io::stdout().lock();
     let mut payload = 0;

@@ -230,7 +230,7 @@ fn actions_match_the_cli_including_incomplete_and_failed_results() {
     assert_eq!(c.call("run", json!({})), golden());
     let session = c.call("session", json!({}));
     assert_eq!(session, invoke(&["session", "--sample"], &[], 0));
-    let script: Value = serde_json::from_str(include_str!("../../examples/session.json")).unwrap();
+    let script: Value = serde_json::from_str(include_str!("../../content/session.json")).unwrap();
     assert_eq!(c.call("session", json!({"script":script})), session);
     let mut capture = super::session::capture();
     for code in [0, 3, 2] {
@@ -1364,7 +1364,7 @@ fn settlement_steps_are_read_only_and_return_replayable_pages() {
             .is_none()
     );
     let extension = serde_json::to_vec(&example["camp_extension"]).unwrap();
-    taktvale_action::camp::brief::Extension::read(&extension).unwrap();
+    taktvale_settlement::brief::Extension::read(&extension).unwrap();
     let source = &example["camp_brief"];
     let product = c.call("camp_compose", json!({"camp_brief":source}));
     assert_eq!(

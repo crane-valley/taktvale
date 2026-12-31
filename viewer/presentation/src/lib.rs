@@ -12,7 +12,7 @@ pub mod overlay;
 pub mod particles;
 mod parts;
 pub mod rig;
-#[path = "../../../action/src/space3/units.rs"]
+#[path = "../../../action/space/src/units.rs"]
 pub mod space3;
 mod vector;
 pub mod wind;

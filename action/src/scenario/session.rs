@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use taktvale_action::session::{ATTEMPTS, Decision, Delivery, Session, WINDOW};
 
-pub const SAMPLE: &str = include_str!("../../examples/session.json");
+pub const SAMPLE: &str = include_str!("../../content/session.json");
 pub const MAX_DELIVERIES: usize = 256;
 
 #[derive(Serialize, Deserialize)]

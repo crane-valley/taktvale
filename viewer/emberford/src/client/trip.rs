@@ -27,14 +27,12 @@ use std::{
     path::Path,
     time::Duration,
 };
-use taktvale_action::{
-    frontier::{
-        self, Button, Commands, Effect, Game, Input, Journal, Kind, Mission, Save, Stage,
-        crew::Recording,
-    },
-    hunt::{self, Check, Decision},
-    wilds::feed::View as Herd,
+use taktvale_expedition::frontier::{
+    self, Button, Commands, Effect, Game, Input, Journal, Kind, Mission, Save, Stage,
+    crew::Recording,
 };
+use taktvale_expedition::hunt::{self, Check, Decision};
+use taktvale_expedition::wilds::feed::View as Herd;
 
 const USAGE: &str = "Use [OPTIONS] play | demo | smoke | record NEW | resume SAVE NEW | replay SAVE \
 | host PORT SEATS | join PORT SLOT | capture TICK NEW_DIR";

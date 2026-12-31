@@ -115,8 +115,8 @@ cargo build --locked --release --manifest-path action/Cargo.toml --no-default-fe
 Test narrower products independently. The [settlement and expedition
 checks](product-boundaries.md) consume v1 documents without storage or
 network services. Check their normal and build edges with
-`bash tools/check.sh locks --frozen`. [Rebuild each](build-evidence.md#rebuild-from-measured-inputs)
-without the other adapter or client files. Development tools may use a
+`bash tools/check.sh locks --frozen`. [Audit each](build-evidence.md#reject-sources-of-another-game)
+for sources of the other game or client files. Development tools may use a
 wider graph than the executable.
 
 At revision `6964e26` the locked action trees inspected on Windows MSVC

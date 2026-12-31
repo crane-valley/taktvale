@@ -10,7 +10,7 @@ include = ["src/**", "scenes/**", "tests/**", "build.rs", "Cargo.toml", "Cargo.l
 taktvale-localization = { path = "../../localization" }
 
 [dependencies]
-taktvale-action = { path = "../../action" }
+taktvale-settlement = { path = "../../action/settlement", features = ["host"] }
 taktvale-view = { path = "../presentation" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

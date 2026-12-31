@@ -70,7 +70,7 @@ begins on input 1,550 with 741 HP. Defeat is recorded on input 2,216.
 
 ## Reproduce the host and save checks
 
-Start with [Emberford](../action/examples/emberford.json), set `rules`
+Start with [Emberford](../action/expedition/content/emberford.json), set `rules`
 to 3 and paste the standalone plan above into `boss.phases`. Keep the
 rest of the mission unchanged. Save the result as `mission.json` and
 choose unused output directories.

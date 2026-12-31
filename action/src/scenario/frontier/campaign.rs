@@ -1,5 +1,5 @@
 use super::{Fault, Read, Value, integer, json, list, shape};
-use taktvale_action::frontier::{
+use taktvale_expedition::frontier::{
     MAX_BYTES,
     campaign::{
         Book, MAX_CHAPTERS, MAX_MANIFEST, MAX_PROJECT_BYTES, Manifest, PROJECT_VERSION, Progress,
@@ -40,7 +40,7 @@ pub fn schema() -> Value {
     )
 }
 
-fn project_fault(e: taktvale_action::frontier::campaign::ProjectError) -> Fault {
+fn project_fault(e: taktvale_expedition::frontier::campaign::ProjectError) -> Fault {
     if e.field.is_empty() {
         Fault::new(e.code)
     } else {
@@ -55,7 +55,7 @@ pub(super) fn request(args: &[String], input: impl Read) -> Result<(u8, Value), 
             json!({"version":PROJECT_VERSION,
                 "campaign_project_schema":schema(),"max_project_bytes":MAX_PROJECT_BYTES,
                 "max_chapters":MAX_CHAPTERS,"max_manifest_bytes":MAX_MANIFEST,
-                "max_mission_bytes":MAX_BYTES,"max_animal_steps":taktvale_action::wilds::MAX_WORK,
+                "max_mission_bytes":MAX_BYTES,"max_animal_steps":taktvale_expedition::wilds::MAX_WORK,
                 "max_mcp_frame_bytes":crate::mcp::MAX_FRAME
             }),
         )),

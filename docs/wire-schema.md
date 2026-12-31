@@ -2,9 +2,10 @@
 
 [Engine design](design.md#shared-schemas-and-serialization) · [Roadmap](roadmap.md#serialization-and-replication) · [Online play](online-play.md)
 
-Edit [frames.json](../action/src/schema/frames.json) to describe a fixed
-input body. The [action build](../action/build.rs) runs a small
-[Rust compiler](../action/src/schema/generate.rs) and writes `frames.rs`
+Edit the `frames.json` of [Emberford](../action/expedition/src/frames.json)
+or [Alder Reach](../action/settlement/src/frames.json) to describe a fixed
+input body. The build script of that game runs a small
+[Rust compiler](../action/host/src/schema.rs) and writes `frames.rs`
 into Cargo's `OUT_DIR`. Both senders and receivers use those private types.
 A build needs the existing Serde dependencies and no separate compiler
 installation. The game never parses the schema. Keep generated files out
@@ -14,8 +15,8 @@ of the source tree.
 
 | Body | Offsets from the first byte | Checks that stay in the adapter |
 | --- | --- | --- |
-| [Emberford submission](../action/src/frontier/crew.rs), 9 bytes | 0 binding, 4 tick, 8 control | Expected binding and tick, control alphabet, permission to request guidance |
-| [Alder Reach operation](../action/src/camp/store/session/wire/input.rs), 24 bytes | 0 tag, 1 metadata, 2 count, 3 zero, 4 player, 8 generation, 12 number, 16 object, 20–23 zero | Legal item, structure, mode and coordinates, valid key and canonical use of each operation's fields |
+| [Emberford submission](../action/expedition/src/frontier/crew.rs), 9 bytes | 0 binding, 4 tick, 8 control | Expected binding and tick, control alphabet, permission to request guidance |
+| [Alder Reach operation](../action/settlement/src/store/session/wire/input.rs), 24 bytes | 0 tag, 1 metadata, 2 count, 3 zero, 4 player, 8 generation, 12 number, 16 object, 20–23 zero | Legal item, structure, mode and coordinates, valid key and canonical use of each operation's fields |
 
 The generated types use fixed arrays and explicit little-endian operations.
 They read exactly one complete body. They check the size before indexing,
@@ -43,7 +44,7 @@ Snapshots and saved worlds keep their existing codecs.
 
 ## Checked binary I/O
 
-The [shared module](../action/src/binary.rs) borrows a slice. Readers take
+The [shared module](../action/host/src/binary.rs) borrows a slice. Readers take
 bytes from the front, resolve byte indices through a supplied table and
 require an empty remainder at the end of a record. A failed field leaves
 the cursor where it was. Check an incoming count against both its protocol
@@ -60,8 +61,8 @@ could duplicate a prefix.
 
 | Boundary | Checks owned by the adapter |
 | --- | --- |
-| [Expedition](../action/src/frontier/crew.rs) | The 73-byte greeting binds the mission and history. An accepted seat returns 41 bytes before catch-up. A turn reply uses 8 bytes, or 40 with a stamp. The host validates the seat before indexing it. |
-| [Settlement](../action/src/camp/store/session/wire.rs) | Validate seat, command and unused fields. Require zero bytes for current state, 1–96 whole inputs for recent history or a nonempty snapshot within the transfer limit. Reject a size that cannot fit the header. |
+| [Expedition](../action/expedition/src/frontier/crew.rs) | The 73-byte greeting binds the mission and history. An accepted seat returns 41 bytes before catch-up. A turn reply uses 8 bytes, or 40 with a stamp. The host validates the seat before indexing it. |
+| [Settlement](../action/settlement/src/store/session/wire.rs) | Validate seat, command and unused fields. Require zero bytes for current state, 1–96 whole inputs for recent history or a nonempty snapshot within the transfer limit. Reject a size that cannot fit the header. |
 | [Arena](../action/src/wire/codec.rs) | Bound the two-byte length and the complete packet. Check command and event counts before allocating, actor slots and generations, action codes, command order and hit windows. |
 
 We use Rust's [checked slice splits](https://doc.rust-lang.org/std/primitive.slice.html#method.split_at_checked)
@@ -97,15 +98,18 @@ out of the field helpers.
    protocol selects it. Compiling a second type alone enables no new
    traffic. Define presence and unknown-field behavior before adding
    optional data. An absent control must never silently become control 0.
-4. Keep independent expected bytes in the [expedition](../action/src/frontier/crew/tests.rs)
-   and [settlement](../action/src/camp/store/session/tests.rs) tests.
+4. Keep independent expected bytes in the [expedition](../action/expedition/src/frontier/crew/tests.rs)
+   and [settlement](../action/settlement/src/store/session/tests.rs) tests.
    Update the [schema tests](../action/tests/frame_schema.rs) for each new
    published mapping. Run the following from the repository root using
    [managed Cargo output](artifact-retention.md).
 
 ```sh
 cargo test --locked --manifest-path action/Cargo.toml --test frame_schema
-cargo test --locked --manifest-path action/Cargo.toml --lib -- binary:: wire::tests frontier::crew camp::store::session
+cargo test --locked --manifest-path action/Cargo.toml --lib wire::tests
+cargo test --locked --manifest-path action/host/Cargo.toml --lib binary::
+cargo test --locked --manifest-path action/expedition/Cargo.toml --features host --lib frontier::crew
+cargo test --locked --manifest-path action/settlement/Cargo.toml --features host --lib store::session
 cargo test --locked --manifest-path action/Cargo.toml --features online-play --test online_play
 cargo run --locked --manifest-path action/Cargo.toml --release --example measure_wire
 bash tools/check.sh quick
@@ -132,7 +136,7 @@ The standalone game checks have no session codecs.
 The [comparison](../action/tests/frame_schema/compat.rs) runs inside the
 existing action suite. It validates both inputs with the build compiler
 before checking history. In a Linux pull request run it also reads
-`HEAD^1:action/src/schema/frames.json` from the local merge checkout. This
+the `frames.json` files of `HEAD^1` from the local merge checkout. This
 catches edits to a published record even when the proposed change replaces
 the reference file too. Windows and offline tests use the same
 [release snapshots](../action/tests/frame_schema/evolution.rs) with pinned
@@ -189,11 +193,12 @@ rejects the wider record. Only absence permits lossless downgrade.
 A two-order upgrade fails on the retired `Renew` tag and both original
 orders still replay through the V1 codecs.
 
-The [saved inputs](../action/tests/frame_schema/published/) come from
+The saved inputs of [Emberford](../action/expedition/tests/published/) and
+[Alder Reach](../action/settlement/tests/published/) come from
 `c91c028`. Preserve the `save` from
 `taktvale --read-only frontier checkpoint 3518 --sample` and the `plan`
-from `taktvale --read-only camp compose < action/examples/hearthstead.json`.
-Run the library tests with `cargo test --locked --manifest-path action/Cargo.toml --lib -- published_`.
+from `taktvale --read-only camp compose < action/settlement/content/hearthstead.json`.
+From `action`, run `cargo test --locked --workspace --lib published_`.
 
 | V1 replay | Bytes checked before replay | Required result |
 | --- | --- | --- |
@@ -301,7 +306,7 @@ dispatch or background task.
 A local comparison at `190f03e` reconstructed one manual submission for
 each of four seats over 3,518 confirmed ticks. Binding was fixed at 1 and
 ticks started at 0. Control values came from the
-[recording alphabet](../action/src/frontier/journal.rs). These 14,072
+[recording alphabet](../action/expedition/src/frontier/journal.rs). These 14,072
 bodies exclude TCP, TLS, relay traffic, guidance requests and length prefixes.
 The original save does not store the live connection generations.
 

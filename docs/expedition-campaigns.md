@@ -43,7 +43,7 @@ Keep them intact even in clients with limited integer precision.
 
 ## Change the cost of a journey
 
-The [campaign manifest](../action/examples/beacon-road.json) and separate
+The [campaign manifest](../action/expedition/content/beacon-road.json) and separate
 `mission-ID.json` files are the editable sources. Run `new` again into a fresh
 folder to try this example without changing the book used by your saves.
 
@@ -117,7 +117,7 @@ taktvale-party campaign run Road crown Home --from Camp/progress.json
   The version 1 expedition and world save envelopes still apply. Existing
   format 1 missions omit the deployment and start with an empty pack.
   Use updated clients for new saves.
-- The [progress reader](../action/src/frontier/campaign/progress.rs)
+- The [progress reader](../action/expedition/src/frontier/campaign/progress.rs)
   checks the campaign ID, eligible choice, exact deployed mission, placement,
   input replay, delivery and history head before admitting a result.
   It reconstructs all balances. Changing even an unused template requires

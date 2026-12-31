@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use taktvale_action::wilds::{
+use taktvale_expedition::wilds::{
     Body, Leg, Path, Plan, RADIUS, SIDE, World,
     feed::{MAX_PACKET, Replica, View},
 };

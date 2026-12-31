@@ -176,7 +176,7 @@ running Crown once per branch. All 84 restarts around 42 transfers matched
 the final input lanes, clock spans, state, event trace and checkpoint
 digest. Both campaign progress files matched continuous play byte for
 byte. The [process tests](../action/tests/world_handoff.rs) and
-[publication tests](../action/src/frontier/world/handoff/store/tests.rs)
+[publication tests](../action/expedition/src/frontier/world/handoff/store/tests.rs)
 also cover manual inputs, stale generations and interrupted writes.
 
 ## Ownership rule

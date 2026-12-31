@@ -134,7 +134,7 @@ check after the native compilers have prepared the inputs.
   `from` value before assigning a different `to` value of the same
   JSON type (number, string or boolean). Unknown fields and stale edits
   stop the run. The game readers still enforce their own formats.
-* `/source` selects the [brief](../action/examples/hearthstead.json).
+* `/source` selects the [brief](../action/settlement/content/hearthstead.json).
   `/view` selects the [cameras](../viewer/alder-reach/cameras/hearthstead.json).
   For the expanded settlement map, read `alder-reach/base/source.json`
   from a previous run. These paths address JSON fields. The request
@@ -241,7 +241,7 @@ The runner checks every revision's bytes again after the last case.
 | Widen the fireside field of view from 38° to 39° | Raise the hearth timber cost from 1 to 2 | The map changes at boundary 0. Receipt `[1,1,9]` first changes at input 70, from a move to a timber harvest. The plan grows from 83 to 85 inputs. |
 
 The runner first expands the implicit map in the
-[brief](../action/examples/hearthstead.json) and checks that the resulting
+[brief](../action/settlement/content/hearthstead.json) and checks that the resulting
 plan is identical. Use the 83-input project brief here. The built-in
 64-input settlement sample is a separate fixture. The runner verifies
 the initial map difference and the independently reported input and event
@@ -268,8 +268,8 @@ and traces are exact.
 For each case a native settlement process advances an uninterrupted
 control. The common writer must preview exactly that target. Only this
 test approves writes on the new fixture worlds. The pause points exist
-in the action library's test executable. The production CLI has no fault
-switch. A separate reader must report `store_busy` while the child holds
+in the test executable of the [project writers](../action/tests/project.rs).
+The production CLI has no fault switch. A separate reader must report `store_busy` while the child holds
 the lock. If that probe hangs, fail after 15 seconds and reap both
 processes. After observing contention, kill and reap the writer before
 preserving the whole directory.

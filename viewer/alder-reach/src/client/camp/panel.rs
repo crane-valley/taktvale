@@ -470,7 +470,7 @@ pub fn draw(g: &Village, lens: Lens, size: [u32; 2]) -> Hud {
         let y = 40. + (i / 2) as f32 * 23.;
         let tone = if i == chunk(p.at) {
             GOLDEN
-        } else if g.world.regions()[i as usize].mode == taktvale_action::camp::Mode::Unloaded {
+        } else if g.world.regions()[i as usize].mode == taktvale_settlement::Mode::Unloaded {
             0x314151
         } else {
             0x6a9687

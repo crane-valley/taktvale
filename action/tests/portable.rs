@@ -96,13 +96,13 @@ fn cli(args: &[&str], input: &[u8], exit: i32) -> Vec<u8> {
 #[test]
 fn resume_exported_scenarios() {
     let mut tuned: serde_json::Value =
-        serde_json::from_slice(include_bytes!("../examples/crossfire.json")).unwrap();
+        serde_json::from_slice(include_bytes!("../content/crossfire.json")).unwrap();
     tuned["content"] = serde_json::json!({"version":2,"enemy":[2,1],"windup":8});
     tuned["ticks"] = serde_json::json!(12);
     for (name, case, ticks, exit) in [
         (
             "sample",
-            include_bytes!("../examples/crossfire.json").to_vec(),
+            include_bytes!("../content/crossfire.json").to_vec(),
             6,
             0,
         ),

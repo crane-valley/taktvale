@@ -1,5 +1,5 @@
 use super::{File, Path, Read, Result, Value, Write, fs, json, write_new};
-use taktvale_action::frontier::{
+use taktvale_expedition::frontier::{
     MAX_BYTES, Mission,
     campaign::{
         Book, MAX_CHAPTERS, MAX_MANIFEST, MAX_PROGRESS, MAX_PROJECT_BYTES, Manifest, Progress,

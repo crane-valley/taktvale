@@ -382,7 +382,7 @@ mod tests {
         meta["packages"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"name":"taktvale-action","source":"pinned"}));
+            .push(json!({"name":"taktvale-host","source":"pinned"}));
         assert!(verify(&meta, "pinned").is_err());
     }
 

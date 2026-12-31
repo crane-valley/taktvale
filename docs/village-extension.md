@@ -14,8 +14,8 @@ for a fresh example. For a village of your own use its
 directory in place of `Quay`.
 
 ```powershell
-taktvale-camp upgrade --brief action/examples/copper-quay.json Quay
-$file = 'action/examples/quay-lodge.json'
+taktvale-camp upgrade --brief action/settlement/content/copper-quay.json Quay
+$file = 'action/settlement/content/quay-lodge.json'
 $p = taktvale-camp extend Quay $file | ConvertFrom-Json
 if ($LASTEXITCODE) { throw 'Review the extension' }
 $p.before.buildings
@@ -26,7 +26,7 @@ if ($LASTEXITCODE) { throw 'Check the source, instructions and destination' }
 taktvale-camp inspect Lodge
 ```
 
-The [lodge](../action/examples/quay-lodge.json) uses two boards and two
+The [lodge](../action/settlement/content/quay-lodge.json) uses two boards and two
 stone. The pier supplies both. Builder 1 then walks to meet the crew.
 The original pier still holds its starting stock. Try a different position
 in the JSON and preview again. You can use a preview from one OS on the
@@ -45,11 +45,11 @@ taktvale-alder --fps 30 --light dusk --clean saved Lodge Album cameras.json
 ### Put the two endings to work
 
 After adding the lodge to a guided return, preview
-[three cooking fires](../action/examples/quay-fires.json) on that new
+[three cooking fires](../action/settlement/content/quay-fires.json) on that new
 branch. Builders 2, 3 and 4 each need one timber and two stone.
 
 ```powershell
-$file = 'action/examples/quay-fires.json'
+$file = 'action/settlement/content/quay-fires.json'
 $f = taktvale-camp extend Lodge $file | ConvertFrom-Json
 if ($LASTEXITCODE -eq 0) {
     taktvale-camp extend Lodge $file --publish $f.preview_id Feast

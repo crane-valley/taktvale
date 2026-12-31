@@ -4,7 +4,8 @@ use super::{Fault, change, decode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
-use taktvale_action::{frontier::*, wilds};
+use taktvale_expedition::frontier::*;
+use taktvale_expedition::wilds;
 
 fn integer(lo: i64, hi: i64) -> Value {
     json!({"type":"integer","minimum":lo,"maximum":hi})
@@ -105,7 +106,7 @@ pub fn save_schema() -> Value {
 fn exit(g: &Game) -> u8 {
     outcome(g.state().stage)
 }
-use super::project::expedition::{boundary, outcome};
+use taktvale_expedition::replay::{boundary, outcome};
 fn inspect(mut g: Game, t: u32) -> Result<Value, Fault> {
     g.advance_to(t).map_err(Fault::new)?;
     if g.finished() {
@@ -143,7 +144,7 @@ fn difference<T: PartialEq + Serialize>(tick: u32, a: T, b: T) -> Option<Value> 
 #[derive(Serialize, PartialEq)]
 struct Party<'a> {
     game: &'a State,
-    battle: &'a taktvale_action::hunt::State,
+    battle: &'a taktvale_expedition::hunt::State,
 }
 fn party(g: &Game) -> Party<'_> {
     Party {

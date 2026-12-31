@@ -19,10 +19,8 @@ pub struct Capture {
     pub watched: BTreeMap<String, Names>,
     pub generated: Files,
     pub sdk: Files,
-    pub action: Option<region::Legacy>,
+    pub source: Option<String>,
     pub kit: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub isolated_inputs: Option<Files>,
 }
 
 pub fn product(bin: &str) -> Result<(&'static str, &'static [&'static str])> {
@@ -35,6 +33,14 @@ pub fn product(bin: &str) -> Result<(&'static str, &'static [&'static str])> {
         "taktvale-emberford" => ("viewer/emberford", &[]),
         _ => bail!("Unsupported product {bin}"),
     })
+}
+
+pub fn workspace(dir: &str) -> &str {
+    if dir.starts_with("action/") {
+        "action"
+    } else {
+        dir
+    }
 }
 
 fn text(value: &Value) -> Result<&str> {
@@ -232,7 +238,7 @@ impl Capture {
         }
         let mut out_dirs = Vec::new();
         let mut action_env = None;
-        let mut rerun = vec![];
+        let mut listed = Names::new();
         for (id, manifest) in &messages.manifests {
             if let Some(msg) = messages.scripts.get(id) {
                 let owner = relative(root, manifest.parent().context("Missing manifest parent")?)?;
@@ -249,26 +255,32 @@ impl Capture {
             }
             Ok(())
         };
+        let members = workspace(product(&self.product)?.0);
         for (id, manifest) in &messages.manifests {
             let dir = manifest.parent().context("Missing manifest parent")?;
             let name = relative(root, dir)?;
+            // Cargo runs rustc for a workspace member from the workspace root.
+            let base = match workspace(&name) {
+                shared if shared == members => root.join(shared),
+                _ => dir.to_owned(),
+            };
             self.inputs
                 .insert(relative(root, manifest)?, hash(manifest)?);
             if id == &messages.binary_id {
                 record(
-                    binary_deps(exe, id, dir, &self.binary)?,
+                    binary_deps(exe, id, &base, &self.binary)?,
                     &mut self.bin_inputs,
                 )?;
             }
             if let Some(paths) = messages.libraries.get(id) {
                 let files = self.compiled.entry(name.clone()).or_default();
                 for dep in paths {
-                    record(deps(dep, dir)?, files)?;
+                    record(deps(dep, &base)?, files)?;
                 }
             }
             if let Some(dep) = messages.builds.get(id) {
                 record(
-                    deps(dep, dir)?,
+                    deps(dep, &base)?,
                     self.script_inputs.entry(name.clone()).or_default(),
                 )?;
             }
@@ -300,13 +312,12 @@ impl Capture {
                         .join(raw)
                         .canonicalize()
                         .with_context(|| format!("Resolve declared input {raw}"))?;
+                    if name == "action" {
+                        listed.insert(relative(root, &input)?);
+                    }
                     for input in files(input)? {
                         if input.starts_with(root) {
-                            let path = relative(root, &input)?;
-                            if name == "action" {
-                                rerun.push(path.clone());
-                            }
-                            watched.insert(path);
+                            watched.insert(relative(root, &input)?);
                         }
                         all.insert(input);
                     }
@@ -353,22 +364,13 @@ impl Capture {
             );
         }
         if let Some(env) = action_env {
-            self.action = Some(region::legacy(root, self, env, &rerun)?);
+            self.source = Some(identity::emitted(root, self, env, &listed)?);
         }
         Ok(())
     }
 }
 
 pub fn build(root: &Path, bin: &str, options: &[String]) -> Result<Capture> {
-    build_in(root, bin, options, None)
-}
-
-pub(super) fn build_in(
-    root: &Path,
-    bin: &str,
-    options: &[String],
-    target_dir: Option<&Path>,
-) -> Result<Capture> {
     let (dir, required) = product(bin)?;
     let mut features: Vec<String> = required.iter().map(|s| s.to_string()).collect();
     let mut kit = None;
@@ -414,9 +416,6 @@ pub(super) fn build_in(
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env("RUSTFLAGS", flags)
         .stderr(std::process::Stdio::inherit());
-    if let Some(dir) = target_dir {
-        command.arg("--target-dir").arg(dir);
-    }
     if release {
         command.arg("--release");
     }
@@ -441,16 +440,20 @@ pub(super) fn build_in(
         binary: hash(exe)?,
         ..Capture::default()
     };
-    for file in ["toolchain.lock".to_string(), format!("{dir}/Cargo.lock")] {
+    let shared = workspace(dir);
+    for file in [
+        "toolchain.lock".to_string(),
+        format!("{shared}/Cargo.lock"),
+        format!("{shared}/Cargo.toml"),
+    ] {
         capture.inputs.insert(file.clone(), hash(&root.join(file))?);
     }
     capture.collect(root, &messages)?;
     if dir == "action" {
-        let source = &capture
-            .action
+        let source = capture
+            .source
             .as_ref()
-            .context("Missing action build identity")?
-            .source;
+            .context("Missing action build identity")?;
         if matches!(bin, "taktvale-party" | "taktvale" | "taktvale-online") {
             ensure!(
                 fs::read(exe)?

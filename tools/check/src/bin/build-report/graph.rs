@@ -2,7 +2,6 @@ use super::*;
 mod audit;
 mod proof;
 pub use audit::audit;
-pub(super) use audit::boundary;
 pub use proof::proof;
 #[cfg(test)]
 mod tests;

@@ -15,11 +15,11 @@ taktvale hunt run --sample
 taktvale hunt inspect 63 --sample
 taktvale hunt inspect 64 --sample
 taktvale hunt inspect 86 --sample
-taktvale hunt profile < examples/bellback.json
+taktvale hunt profile < expedition/content/bellback.json
 ```
 
 Use [MCP](mcp.md) or `hunt schema` for the fields. Start with the
-[example](../action/examples/bellback.json) or the `encounter` returned by
+[example](../action/expedition/content/bellback.json) or the `encounter` returned by
 `hunt sample`. Save the object itself as a new JSON file. Use it on stdin
 in place of `--sample`. Increase `weapons.heavy.windup` from 24 to 26 and
 inspect tick 77. The first heavy sample moves to tick 79. Other seats

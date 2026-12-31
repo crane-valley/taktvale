@@ -1,7 +1,7 @@
 use super::{aim, units};
 use crate::client::{math::*, mesh::*};
 use std::f32::consts::{PI, TAU};
-use taktvale_action::hunt::{Boss, Hunt, Pattern};
+use taktvale_expedition::hunt::{Boss, Hunt, Pattern};
 
 const LEMON: u32 = 0xffdf73;
 const AMBER: u32 = 0xff9936;

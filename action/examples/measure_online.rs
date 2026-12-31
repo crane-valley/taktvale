@@ -10,16 +10,15 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_action::{
-    camp::{
-        self, Camp, Input, Item, Task,
-        store::session::{Client, Outcome, Role, Update},
-    },
-    frontier::{
-        Mission, SAMPLE,
-        crew::{Guest, Log},
-    },
-    replication::{Game, Source, Subscription},
+use taktvale_expedition::frontier::{
+    Mission, SAMPLE,
+    crew::{Guest, Log},
+};
+use taktvale_host::replication::{Scene, Subscription};
+use taktvale_settlement::{
+    Camp, Input, Item, Task,
+    observe::Snapshot,
+    store::session::{Client, Outcome, Role, Update},
 };
 
 const BUDGETS: [usize; 2] = [512, 160];
@@ -143,16 +142,12 @@ impl Config<'_> {
         )
     }
 }
-fn snapshots(src: Source) -> [Value; 2] {
-    let game = match src {
-        Source::Alder(_, _) => Game::Alder,
-        Source::Emberford(_) => Game::Emberford,
-    };
+fn snapshots(scene: &dyn Scene) -> [Value; 2] {
     std::array::from_fn(|n| {
         serde_json::to_value(
-            Subscription::new(game, n as u8 + 1, BUDGETS[n])
+            Subscription::new(scene.scope(), n as u8 + 1, BUDGETS[n])
                 .unwrap()
-                .project(src)
+                .project(scene)
                 .unwrap(),
         )
         .unwrap()
@@ -175,7 +170,7 @@ fn travel(cfg: &Config<'_>, end: &str) -> (Value, Vec<[Value; 2]>) {
             for i in 0..=count {
                 assert_eq!(guest.log().boundary(), i as u32);
                 if seat == 1 {
-                    states.push(snapshots(Source::Emberford(guest.log().game())));
+                    states.push(snapshots(guest.log().game()));
                 }
                 if i != count {
                     assert_eq!(guest.advance(None).unwrap().players, 3);
@@ -203,8 +198,16 @@ struct Exact {
 }
 impl Exact {
     fn new() -> Self {
-        let map = Camp::new(camp::Plan::read(camp::SAMPLE.as_bytes()).unwrap().map).unwrap();
-        let first = snapshots(Source::Alder(&map, 0));
+        let map = Camp::new(
+            taktvale_settlement::Plan::read(taktvale_settlement::SAMPLE.as_bytes())
+                .unwrap()
+                .map,
+        )
+        .unwrap();
+        let first = snapshots(&Snapshot {
+            camp: &map,
+            cursor: 0,
+        });
         Self {
             map,
             images: vec![first],
@@ -213,10 +216,10 @@ impl Exact {
     fn update(&mut self, client: &Client, answer: Update) {
         for (input, reply) in answer.inputs {
             assert_eq!(self.map.apply(input), reply);
-            self.images.push(snapshots(Source::Alder(
-                &self.map,
-                self.images.len() as u64,
-            )));
+            self.images.push(snapshots(&Snapshot {
+                camp: &self.map,
+                cursor: self.images.len() as u64,
+            }));
         }
         assert_eq!(self.images.len() as u64, client.replica().cursor() + 1);
         assert_eq!(&self.map, client.replica().camp());

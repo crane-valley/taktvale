@@ -10,10 +10,8 @@ use std::{
     thread,
     time::Instant,
 };
-use taktvale_action::{
-    frontier::crew::{Host, Placement, Turn},
-    space3::{Position, WorldAnchor, WorldTick},
-};
+use taktvale_expedition::frontier::crew::{Host, Placement, Turn};
+use taktvale_space::{Position, WorldAnchor, WorldTick};
 
 fn linked(slot: usize, joined: bool) -> Result<(Trip, Sender<Message>, Arc<Mutex<Drive>>)> {
     let mut trip = sample(slot)?;

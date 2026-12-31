@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
 };
-use taktvale_action::wilds::{Kind, Plan, SAMPLE, World};
+use taktvale_expedition::wilds::{Kind, Plan, SAMPLE, World};
 
 struct Project(PathBuf);
 
@@ -115,7 +115,7 @@ fn submit_two_observer_histories_recover_one_baseline_and_resume_from_disk() {
     }
     let data = fs::read(clients.0.join("Hart Watch.rwv")).unwrap();
     assert_eq!(tour["recorded_bytes"], data.len());
-    use taktvale_action::wilds::network::record::{self, Recording};
+    use taktvale_expedition::wilds::network::record::{self, Recording};
     let received = Recording::read(&data).unwrap();
     received.verify().unwrap();
     let info = received.summary();
@@ -141,7 +141,7 @@ fn submit_two_observer_histories_recover_one_baseline_and_resume_from_disk() {
         let tick = (i as u32 * 6).min(205);
         assert_eq!(sample["tick"], tick);
         oracle.advance_to(tick).unwrap();
-        let found = taktvale_action::wilds::feed::View::sample(&oracle, 0)
+        let found = taktvale_expedition::wilds::feed::View::sample(&oracle, 0)
             .unwrap()
             .into_actors()
             .into_iter()

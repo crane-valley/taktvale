@@ -73,7 +73,7 @@ fn project(root: &mut Value, operation: Operation) -> Value {
             source("brief",brief),source("save",json!({"$ref":"#/$defs/save"})),source("world_save",world)]},
         "settlement":{"oneOf":[sample,source("plan",village::schema()),source("brief",village::brief_schema())]}
     });
-    json!({"oneOf":[game::<expedition::Expedition>("expedition",operation),game::<settlement::Settlement>("settlement",operation)]})
+    json!({"oneOf":[game::<Expedition>("expedition",operation),game::<Settlement>("settlement",operation)]})
 }
 
 pub(crate) fn request_schema(root: &mut Value, check: bool) -> Value {

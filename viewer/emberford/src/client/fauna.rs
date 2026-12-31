@@ -6,7 +6,7 @@ use crate::client::{
     mesh::*,
 };
 use std::f32::consts::{PI, TAU};
-use taktvale_action::wilds::{Kind, Motion, feed::Actor};
+use taktvale_expedition::wilds::{Kind, Motion, feed::Actor};
 
 const CREAM: u32 = 0xffe6bd;
 const DARK: u32 = 0x36221f;

@@ -10,7 +10,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use taktvale_action::camp::{
+use taktvale_settlement::{
     Input, Plan, SAMPLE, Task,
     store::{
         Store,

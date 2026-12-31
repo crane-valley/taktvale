@@ -2,19 +2,40 @@
 mod compat;
 #[path = "frame_schema/evolution.rs"]
 mod evolution;
-#[path = "../src/schema/generate.rs"]
-mod schema;
 #[path = "frame_schema/trial.rs"]
 mod trial;
 
-use schema::generate;
 use serde_json::{Value, json};
+use std::sync::LazyLock;
+use taktvale_host::schema::generate;
 
-const SOURCE: &str = include_str!("../src/schema/frames.json");
-const RUST: &str = include_str!(concat!(env!("OUT_DIR"), "/frames.rs"));
+const SOURCES: [(&str, &str); 2] = [
+    (
+        "action/expedition/src/frames.json",
+        include_str!("../expedition/src/frames.json"),
+    ),
+    (
+        "action/settlement/src/frames.json",
+        include_str!("../settlement/src/frames.json"),
+    ),
+];
+static SOURCE: LazyLock<String> = LazyLock::new(|| joined(SOURCES.map(|(_, text)| text)));
+
+fn joined<T: AsRef<str>>(parts: impl IntoIterator<Item = T>) -> String {
+    let mut parts = parts
+        .into_iter()
+        .map(|text| serde_json::from_str::<Value>(text.as_ref()).unwrap());
+    let mut all = parts.next().unwrap();
+    for mut part in parts {
+        let frames = part["frames"].as_array_mut().unwrap();
+        all["frames"].as_array_mut().unwrap().append(frames);
+        assert_eq!(all["format"], part["format"]);
+    }
+    all.to_string()
+}
 
 fn frames() -> Value {
-    serde_json::from_str(SOURCE).unwrap()
+    serde_json::from_str(&SOURCE).unwrap()
 }
 
 fn examples() -> Value {
@@ -23,7 +44,7 @@ fn examples() -> Value {
 
 #[test]
 fn the_build_is_independent_of_declaration_order_and_whitespace() {
-    assert_eq!(generate(SOURCE).unwrap(), RUST);
+    let expected = generate(&SOURCE).unwrap();
     let mut source = frames();
     for record in source["frames"].as_array_mut().unwrap() {
         let fields = record["fields"].as_array_mut().unwrap();
@@ -35,7 +56,7 @@ fn the_build_is_independent_of_declaration_order_and_whitespace() {
         fields.reverse();
     }
     source["frames"].as_array_mut().unwrap().reverse();
-    assert_eq!(generate(&source.to_string()).unwrap(), RUST);
+    assert_eq!(generate(&source.to_string()).unwrap(), expected);
 }
 
 #[test]
@@ -122,5 +143,5 @@ fn bad_names_types_ranges_offsets_and_tags_stop_generation() {
     extra["frames"][0]["fields"][0]["unknown"] = json!(0);
     assert!(generate(&extra.to_string()).is_err());
     assert!(generate(&SOURCE.replacen('{', r#"{"format":1,"#, 1)).is_err());
-    assert!(generate(&format!("{}{}", " ".repeat(65_536), SOURCE)).is_err());
+    assert!(generate(&format!("{}{}", " ".repeat(65_536), *SOURCE)).is_err());
 }

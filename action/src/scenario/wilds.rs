@@ -1,7 +1,7 @@
 use super::{Fault, decode};
 use serde_json::{Value, json};
 use std::io::Read;
-use taktvale_action::wilds::*;
+use taktvale_expedition::wilds::*;
 
 fn num(lo: i64, hi: i64) -> Value {
     json!({"type":"integer","minimum":lo,"maximum":hi})
@@ -48,7 +48,7 @@ pub fn execute(args: Vec<String>, input: impl Read) -> Result<(u8, Value), Fault
     let example = || Plan::read(SAMPLE.as_bytes()).unwrap();
     let data = match &args[1..] {
         [op] if op == "schema" => json!({"version":1,"world":schema(),"query":query_schema(),
-            "region_units":SIDE,"units_per_metre":taktvale_action::space3::METRE,"hz":60,
+            "region_units":SIDE,"units_per_metre":taktvale_space::METRE,"hz":60,
             "max_bytes":MAX_INPUT,"max_reply":MAX_REPLY,"max_animal_steps":MAX_WORK}),
         [op] if op == "sample" => json!({"world":example(),"query":Query{world:example(),
             region:[-1,0],tick:0,since:None,max_bytes:MAX_REPLY}}),

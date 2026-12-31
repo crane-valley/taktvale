@@ -2,7 +2,7 @@
 
 Use `taktvale-party route` to query one ground layer from an editor,
 agent or replay test. It runs in the [headless action
-crate](../action/Cargo.toml). The [crossing plan](../action/examples/log-crossing.json)
+crate](../action/Cargo.toml). The [crossing plan](../action/space/content/log-crossing.json)
 places two 8 m tiles on opposite sides of the X origin. Try a straight
 path, drop a log across the border, close the preferred detour, block
 the crossing, then remove the log and the barrier.
@@ -13,7 +13,7 @@ installed, use a new checkpoint path in an existing writable directory.
 ```sh
 cargo build --frozen --release --manifest-path action/Cargo.toml --bin taktvale-party
 party="${CARGO_TARGET_DIR:-action/target}/release/taktvale-party"
-plan=action/examples/log-crossing.json
+plan=action/space/content/log-crossing.json
 for stage in 0 1 2 3 4; do "$party" route "$plan" "$stage"; done
 "$party" route "$plan" 2 save 3 path-query.json
 "$party" route "$plan" 2 resume path-query.json
@@ -47,7 +47,7 @@ The author certifies support across each pair of adjacent ground cells.
 The library also accepts explicit positive-X and positive-Z edge masks
 for narrower connections. Missing tiles close the crossing.
 
-Use the same integer boxes as [capsule motion](../action/src/space3.rs).
+Use the same integer boxes as [capsule motion](../action/space/src/lib.rs).
 Give each obstacle a stable nonzero ID, contact faces that allow tangency and
 strictly ordered bounds. An edit batch sets or removes each ID at most
 once. Changes rebuild the tiles overlapping the old or new footprint,
@@ -63,7 +63,7 @@ changes require a new plan or smaller batches.
 
 ## Deterministic search
 
-[Navigation](../action/src/navigation.rs) checks an upright capsule with
+[Navigation](../action/space/src/navigation.rs) checks an upright capsule with
 a 1,536-unit radius and 7,168-unit height along each cardinal segment.
 Touching alone is legal. A thin wall across an edge blocks traversal
 even when both cell centres are clear. Each endpoint connects through
@@ -71,7 +71,7 @@ its own cell centre with X motion first and Z motion second in travel
 order. A blocked connector fails the query. The solver never relocates
 an endpoint to a nearby cell.
 
-[The search](../action/src/navigation/search.rs) uses integer A* with
+[The search](../action/space/src/navigation/search.rs) uses integer A* with
 unit edges and a Manhattan heuristic. It orders candidates by estimated
 total cost, cost so far, tile X, tile Z and row-major cell index.
 Equal costs keep the first predecessor. `steps` counts edges between
@@ -99,11 +99,11 @@ the author or certify that a save belongs to an accepted session.
 ## Route a group
 
 Send several agents toward different cells of the same map. Use the
-[party fixture](../action/examples/trail-parties.json) with the plan
+[party fixture](../action/space/content/trail-parties.json) with the plan
 and executable from the first example.
 
 ```sh
-group=action/examples/trail-parties.json
+group=action/space/content/trail-parties.json
 "$party" route "$plan" 2 group "$group" 0 direct
 "$party" route "$plan" 2 group "$group" 4 reverse
 "$party" route "$plan" 3 group "$group" 2 late
@@ -118,7 +118,7 @@ tick count and expansion count in stable request order. These are
 independent queries. There is no crowd avoidance or reservation between
 agents.
 
-The [scheduler](../action/src/navigation/jobs.rs) submits one slice per
+The [scheduler](../action/space/src/navigation/jobs.rs) submits one slice per
 eligible request. Zero workers is the inline reference. With one to
 four workers, each job owns a copy of the pending search and shares an
 immutable copy of the navigation graph for that terrain stamp. The
@@ -184,7 +184,7 @@ in either direction reproduced the uninterrupted report, including all
 waypoints, 21 expansions and 11 ticks. This test used two native builds
 on one machine.
 
-Run `cargo test --frozen --manifest-path action/Cargo.toml --lib navigation::`
+Run `cargo test --frozen --manifest-path action/space/Cargo.toml --lib navigation::`
 and `cargo test --frozen --manifest-path action/Cargo.toml --test navigation`.
 Run the [worker tests](../action/tests/route_workers.rs) with
 `cargo test --frozen --manifest-path action/Cargo.toml --test route_workers`.

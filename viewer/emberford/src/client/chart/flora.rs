@@ -6,7 +6,7 @@ use crate::client::{
     mesh::*,
 };
 use std::{f32::consts::TAU, ops::Range};
-use taktvale_action::wilds::Coord;
+use taktvale_expedition::wilds::Coord;
 
 const PINE: Range<usize> = 0..4;
 const MAPLE: Range<usize> = 4..7;

@@ -10,10 +10,12 @@ include = ["src/**", "art/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 taktvale-localization = { path = "../../localization" }
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
-taktvale-action = { path = "../../action" }
 taktvale-client = { path = "../../client" }
+taktvale-expedition = { path = "../../action/expedition", features = ["host"] }
+taktvale-host = { path = "../../action/host" }
 taktvale-localization = { path = "../../localization", default-features = false, features = ["layout"] }
 taktvale-player = { path = "../player" }
+taktvale-space = { path = "../../action/space" }
 taktvale-view = { path = "../presentation" }
 anyhow = "1"
 png = "0.18"

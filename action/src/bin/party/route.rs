@@ -4,12 +4,10 @@ use super::{Result, write_new};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
-use taktvale_action::{
-    navigation::{
-        Budget, Checkpoint, Edit, Nav, Request, RequestId, Revision, SearchStatus, TileId, TileSeed,
-    },
-    space3::{Point, Solid},
+use taktvale_space::navigation::{
+    Budget, Checkpoint, Edit, Nav, Request, RequestId, Revision, SearchStatus, TileId, TileSeed,
 };
+use taktvale_space::{Point, Solid};
 
 const MAX_STAGES: usize = 16;
 

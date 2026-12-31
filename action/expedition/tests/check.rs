@@ -26,7 +26,7 @@ fn prefix_and_complete_replay_match_the_suite() {
 #[test]
 fn reports_the_first_changed_input() {
     let mut mission: Value =
-        serde_json::from_str(include_str!("../../examples/emberford.json")).unwrap();
+        serde_json::from_str(include_str!("../content/emberford.json")).unwrap();
     mission["ticks"] = json!(100);
     let mut pair = json!({"version":1,"game":"emberford","observed":{"mission":mission},"expected":{"mission":mission}});
     pair["observed"]["mission"]["controls"] =

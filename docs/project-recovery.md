@@ -148,10 +148,10 @@ printf '{"request":%s}\n' "$(cat river.json)" |
 
 ## Why share only admission and recovery
 
-The [controller](../action/src/project.rs) shares lock selection, interval
+The [controller](../action/host/src/project.rs) shares lock selection, interval
 checks, approval, progress reporting and the final comparison. Separate
-[expedition](../action/src/frontier/crew/store/project.rs) and
-[settlement](../action/src/camp/store/project.rs) adapters preserve the
+[expedition](../action/expedition/src/frontier/crew/store/project.rs) and
+[settlement](../action/settlement/src/store/project.rs) adapters preserve the
 native publication units, formats and recovery rules. Duplicating the
 controller would leave two different permission and retry policies to
 audit. A second journal would add a competing commit point. Projection
@@ -174,11 +174,11 @@ request deduplication across restored backups.
 ## Repeat the comparison
 
 ```bash
-cargo test --locked --manifest-path action/Cargo.toml --lib project::tests
+cargo test --locked --manifest-path action/Cargo.toml --test project
 cargo test --locked --manifest-path action/Cargo.toml --test cli mcp::projects
 ```
 
-The [fault tests](../action/src/project/tests.rs) interrupt the native
+The [fault tests](../action/tests/project.rs) interrupt the native
 and shared calls at the same nine expedition and thirteen settlement
 points. They compare the directory bytes and reopened selections. The
 suite also terminates child writers before and after selection and

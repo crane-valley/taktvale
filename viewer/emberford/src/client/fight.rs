@@ -10,10 +10,10 @@ use crate::client::{
     particles::CONTACT_TICKS,
     wind::Gust,
 };
-use taktvale_action::{
-    hunt::{self, ADVERSARY, Aim, Check, Decision, Hunt, Pattern, Sphere, Zone},
-    space3::Point,
+use taktvale_expedition::hunt::{
+    self, ADVERSARY, Aim, Check, Decision, Hunt, Pattern, Sphere, Zone,
 };
+use taktvale_space::Point;
 
 pub const COATS: [u32; 4] = [0xfe582e, 0x4696df, 0x51bd81, 0xb66ade];
 pub const TINT: [u32; 4] = [0xff9974, 0x76d0ff, 0x7af3a1, 0xdcadff];

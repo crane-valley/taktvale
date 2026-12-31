@@ -1,4 +1,4 @@
-#[path = "../../../../../action/src/mcp/message.rs"]
+#[path = "../../../../../action/replay/src/message.rs"]
 mod message;
 use super::*;
 use serde::{Deserialize, Serialize};
