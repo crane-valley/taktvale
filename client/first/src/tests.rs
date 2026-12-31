@@ -75,9 +75,9 @@ fn the_game_goes_on_after_the_loss_of_its_device() {
         };
         assert_eq!(present(5), None);
         taktvale_hand::remove_d3d12_device().unwrap();
-        let cause = present(100);
-        println!("{cause:?}");
-        assert!(cause.is_some())
+        let cause = present(100).unwrap();
+        println!("{cause}");
+        assert!(cause.contains("device removed") && cause.contains("\"shape\""))
     })
     .unwrap()
 }

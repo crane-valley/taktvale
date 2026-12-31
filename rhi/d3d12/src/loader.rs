@@ -1,5 +1,5 @@
 use super::{
-    Shared, fault,
+    Shared,
     format::formats,
     memory::{Chunk, Core, lock, write_rows},
     record::{footprint, subresource},
@@ -51,11 +51,11 @@ impl Drop for Batch {
     }
 }
 
-struct Sheet {
+pub struct Sheet {
     chunk: Chunk,
     list: Shared<ID3D12GraphicsCommandList4>,
     allocator: Shared<ID3D12CommandAllocator>,
-    value: u64,
+    pub value: u64,
     open: bool,
 }
 
@@ -82,12 +82,23 @@ impl Loader {
     fn close(&mut self) -> Result<()> {
         if let Some(s) = self.sheets.back_mut().filter(|s| s.open) {
             // SAFETY: Only this loader records into the list.
-            unsafe { s.list.0.Close() }.map_err(|e| fault("loader", e))?;
+            unsafe { s.list.0.Close() }.map_err(|e| self.core.fault("loader", e))?;
             s.value = self.core.signal_copies(&s.list.0)?;
             s.open = false;
             self.batch.value = s.value
         }
         Ok(())
+    }
+    fn spare(&mut self) -> Option<Sheet> {
+        let done = self.core.copies_done();
+        let full = self.sheets.len() >= CHUNKS;
+        if self.sheets.front().is_some_and(|s| s.value <= done || full) {
+            return self.sheets.pop_front();
+        }
+        let mut kept = lock(&self.core.sheets);
+        let idle = kept.iter().position(|s| s.value <= done);
+        let i = idle.or((kept.len() >= CHUNKS).then_some(0))?;
+        Some(kept.remove(i))
     }
     fn room(&mut self, size: u64, align: u64) -> Result<u64> {
         if let Some(s) = self.sheets.back_mut().filter(|s| s.open)
@@ -96,11 +107,8 @@ impl Loader {
             return Ok(at);
         }
         self.close()?;
-        let done = self.core.copies_done();
-        let full = self.sheets.len() >= CHUNKS;
-        let sheet = match self.sheets.front() {
-            Some(s) if s.value <= done || full => {
-                let mut s = self.sheets.pop_front().unwrap();
+        let sheet = match self.spare() {
+            Some(mut s) => {
                 // SAFETY: Without an event the call returns when the value is
                 // reached. The list and its memory are idle from then on.
                 unsafe {
@@ -111,12 +119,12 @@ impl Loader {
                         .and_then(|()| s.allocator.0.Reset())
                         .and_then(|()| s.list.0.Reset(&s.allocator.0, None::<&ID3D12PipelineState>))
                 }
-                .map_err(|e| fault("loader", e))?;
+                .map_err(|e| self.core.fault("loader", e))?;
                 s.chunk.reset();
                 s.open = true;
                 s
             }
-            _ => {
+            None => {
                 let kind = D3D12_COMMAND_LIST_TYPE_COPY;
                 self.core.count();
                 self.core.count();
@@ -125,10 +133,10 @@ impl Loader {
                     let device = &self.core.device.0;
                     let allocator: ID3D12CommandAllocator = device
                         .CreateCommandAllocator(kind)
-                        .map_err(|e| fault("loader", e))?;
+                        .map_err(|e| self.core.fault("loader", e))?;
                     let none = None::<&ID3D12PipelineState>;
                     let list = device.CreateCommandList(0, kind, &allocator, none);
-                    (allocator, list.map_err(|e| fault("loader", e))?)
+                    (allocator, list.map_err(|e| self.core.fault("loader", e))?)
                 };
                 Sheet {
                     chunk: Chunk::new(&self.core, CHUNK)?,
@@ -273,14 +281,7 @@ impl taktvale_gpu::Loader for Loader {
 }
 impl Drop for Loader {
     fn drop(&mut self) {
-        let last = self.sheets.iter().map(|s| s.value).max().unwrap_or(0);
-        // SAFETY: Waits until the staging memory is idle.
-        let _ = unsafe {
-            self.core
-                .copied
-                .0
-                .SetEventOnCompletion(last, HANDLE::default())
-        };
+        lock(&self.core.sheets).extend(self.sheets.drain(..).filter(|s| !s.open))
     }
 }
 

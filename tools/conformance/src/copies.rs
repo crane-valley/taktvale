@@ -4,6 +4,7 @@ pub fn cases<D: Device>() -> Vec<Case<D>> {
     vec![
         ("buffers from a loader", buffers),
         ("textures from a loader", textures),
+        ("loaders one after another", again),
         ("a loader refuses what no copy queue does", refused),
         ("a batch that nobody adopts", dropped),
         ("a batch of another device", foreign),
@@ -140,6 +141,42 @@ fn textures<D: Device>(b: &mut Bed<D>) {
     for ((desc, mip, layer, texels), r) in wrote.iter().zip(read) {
         let got = b.read(r);
         assert!(got == *texels, "{:?} mip {mip} layer {layer}", desc.format)
+    }
+}
+
+fn again<D: Device>(b: &mut Bed<D>) {
+    let size = 4usize << 20;
+    let bytes = noise(size + (1 << 16));
+    let desc = BufferDesc {
+        name: "again",
+        size: size as u64,
+        uses: BufferUse::COPY_SOURCE | BufferUse::COPY_TARGET,
+    };
+    let mut made = vec![];
+    for i in 0..5 {
+        let mut loader = b.d.loader().unwrap();
+        for _ in 0..2 {
+            let given = &bytes[made.len() * 4096..][..size];
+            let new = loader.create_buffer(&desc, BYTES).unwrap();
+            loader.write_buffer(new, 0, given).unwrap();
+            let loaded = loader.finish().unwrap();
+            made.push((b.d.adopt(loaded).unwrap().buffers[0], given))
+        }
+        drop(loader);
+        if i == 3 {
+            play!(b, |c| c);
+        }
+    }
+    let mut read = vec![];
+    play!(b, |c| {
+        let mut c = c.copies("read", None);
+        for (buffer, _) in &made {
+            read.push(c.read_buffer(*buffer, 0, desc.size).unwrap())
+        }
+        c.end()
+    });
+    for (i, ((_, given), r)) in made.iter().zip(read).enumerate() {
+        assert!(b.read(r) == *given, "buffer {i}")
     }
 }
 

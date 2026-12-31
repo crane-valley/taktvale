@@ -511,7 +511,9 @@ fn a_catalog_takes_work_only_for_the_languages_it_lists() {
     ];
     let texts = run(&render).unwrap()["results"].to_string();
     assert!(texts.contains("1 Taste") && texts.contains("2 Tasten"));
-    assert!(run(&["check", table]).is_err());
+    let draft = run(&["check", table]).unwrap();
+    assert_eq!(draft["ok"], false);
+    assert_eq!(draft["missing"], json!({"de":["Keys"]}));
     assert_eq!(
         run(&["apply", table, "de", batch]).unwrap()["written"],
         true
@@ -520,6 +522,8 @@ fn a_catalog_takes_work_only_for_the_languages_it_lists() {
     assert_eq!(load(table).unwrap(), updated);
     let check = run(&["check", table]).unwrap();
     assert_eq!(check["languages"], json!(["en", "de"]));
+    assert_eq!(check["ok"], true);
+    assert_eq!(check["missing"], json!({}));
 
     fs::write(
         batch,
@@ -548,4 +552,94 @@ fn a_catalog_takes_work_only_for_the_languages_it_lists() {
         assert!(error.contains("has no language ja. Use en, de"), "{error}");
     }
     assert_eq!(load(table).unwrap(), updated);
+}
+
+#[test]
+fn a_new_language_gets_an_empty_column_in_canonical_order() {
+    let plain = "id\ten\r\nWood\tWood\r\nGo\tGo";
+    let files = Files::new(plain);
+    let run = |command: &str, lang: &str| {
+        execute(&[command, &files.table, lang].map(String::from)).map_err(|e| e.to_string())
+    };
+    assert_eq!(run("add", "ru").unwrap()["languages"], json!(["en", "ru"]));
+    assert_eq!(
+        load(&files.table).unwrap(),
+        "id\ten\tru\r\nWood\tWood\t\r\nGo\tGo\t"
+    );
+    let noted = "dialogue\ten\tde\tcontext\nWood\tWood\tHolz\tResource name\nGo\tGo\t\tMenu\n";
+    fs::write(&files.table, noted).unwrap();
+    for lang in ["ru", "ja"] {
+        assert_eq!(run("add", lang).unwrap()["written"], true);
+    }
+    let grown = "dialogue\ten\tja\tde\tru\tcontext\nWood\tWood\t\tHolz\t\tResource name\nGo\tGo\t\t\t\tMenu\n";
+    assert_eq!(load(&files.table).unwrap(), grown);
+    for (lang, reason) in [
+        ("de", "already lists de"),
+        ("en", "already lists en"),
+        ("it", "Unknown language it"),
+    ] {
+        let error = run("add", lang).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+    assert_eq!(load(&files.table).unwrap(), grown);
+    let check = execute(&["check".into(), files.table.clone()]).unwrap();
+    assert_eq!(check["ok"], false);
+    assert_eq!(check["error"], "Missing translations: 5");
+    assert_eq!(
+        check["missing"],
+        json!({"ja":["Wood","Go"],"de":["Go"],"ru":["Wood","Go"]})
+    );
+}
+
+#[test]
+fn a_slip_is_a_warning_and_leaves_the_check_passed() {
+    let files = Files::new("id\ten\tfr\nMade\tCrafted: {n}\tFabrication : {n}\nGo\tGo\tAller\n");
+    let check = execute(&["check".into(), files.table.clone()]).unwrap();
+    assert_eq!(check["ok"], true);
+    let warnings = check["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(
+        (&warnings[0]["id"], &warnings[0]["language"]),
+        (&json!("Made"), &json!("fr"))
+    );
+}
+
+#[test]
+fn stand_in_text_is_a_batch_that_apply_accepts() {
+    let files = Files::new(&passage());
+    let run = |args: &[&str]| execute(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let (table, batch) = (files.table.as_str(), files.batch.as_str());
+    let job = run(&["pseudo", table, "ru"]).unwrap();
+    assert_eq!(job["format"], FORMAT);
+    fs::write(batch, job.to_string()).unwrap();
+    let applied = run(&["apply", table, "ru", batch]).unwrap();
+    assert_eq!(applied["changed"], json!(["Note"]));
+    let missing = run(&["check", table]).unwrap()["missing"].clone();
+    assert!(missing["ru"].is_null() && !missing["de"].is_null());
+    assert!(run(&["pseudo", table, "en"]).is_err());
+
+    let long = format!("id\ten\tru\nLong\t{}\t\nGo\tGo\t\n", "wood ".repeat(200));
+    fs::write(table, long).unwrap();
+    let job = run(&["pseudo", table, "ru"]).unwrap();
+    assert!(job["entries"][0]["translation"].is_null());
+    assert_eq!(job["entries"][1]["translation"], "[Goж]");
+}
+
+#[test]
+fn characters_are_listed_as_text_and_as_ranges() {
+    let files = Files::new(
+        "id\ten\tde\nWay\t{n, plural, one {# km} other {# km}}\t{n, plural, one {# m} other {# ä}}\n",
+    );
+    let words = files.batch.clone();
+    fs::write(&words, "id\ten\tde\nTea\tTea\tTee\n").unwrap();
+    let mut args = ["characters", "de", &files.table, &words].map(String::from);
+    let report = execute(&args).unwrap();
+    assert_eq!(report["text"], " 0123456789Temä");
+    assert_eq!(
+        report["ranges"],
+        "U+0020,U+0030-0039,U+0054,U+0065,U+006D,U+00E4"
+    );
+    args[1] = "fr".into();
+    assert!(execute(&args).is_err());
+    assert!(execute(&args[..2]).is_err());
 }

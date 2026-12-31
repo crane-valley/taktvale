@@ -166,12 +166,13 @@ fn one(
     );
     let preview = pattern.preview(lang, &args).map_err(anyhow::Error::msg)?;
     let text = preview.text;
-    let layout = paginate(&text, columns, lines, |s| u32::try_from(s.width()).ok())
+    let measure = |s: &str| u32::try_from(s.width()).ok();
+    let layout = paginate(&text, lang, columns, lines, measure)
         .map_err(|e| anyhow::anyhow!("Cannot lay out sample: {e:?}"))?;
     let pages: Vec<Vec<_>> = layout
         .pages
         .iter()
-        .map(|p| p.iter().map(|l| l.text).collect())
+        .map(|p| p.iter().map(|l| &*l.text).collect())
         .collect();
     let emergency = layout
         .pages
@@ -180,4 +181,11 @@ fn one(
         .filter(|l| l.emergency)
         .count();
     Ok(json!({"text":text,"choices":preview.choices,"pages":pages,"emergency_wraps":emergency}))
+}
+
+#[test]
+fn a_preview_breaks_lines_by_the_rule_of_its_language() {
+    let pattern = parse("밤하늘에 불꽃놀이가", Some("ko"), true).unwrap();
+    let preview = one(&pattern, "ko", &json!({}), 12, 5).unwrap();
+    assert_eq!(preview["pages"], json!([["밤하늘에", "불꽃놀이가"]]));
 }

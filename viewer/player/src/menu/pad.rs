@@ -87,7 +87,7 @@ pub(super) struct Pad {
     pub family: Option<Family>,
     pub last_pad: bool,
     last: State,
-    waiting: bool,
+    waits: u32,
     latched: Vec<(Button, Key)>,
     movement: [bool; 4],
     modifier: bool,
@@ -108,7 +108,7 @@ impl Pad {
         self.latched.clear();
         self.movement = [false; 4];
         self.modifier = false;
-        self.waiting = true;
+        self.waits = u32::MAX;
     }
     pub fn holds(&self, key: Key) -> bool {
         [Key::W, Key::S, Key::A, Key::D]
@@ -132,15 +132,10 @@ impl Menu {
             if self.capture == Some(super::Capture::Pad) {
                 self.capture = None;
                 self.status = Text::Live;
-                self.pad.waiting = true;
+                self.pad.waits = u32::MAX;
             }
         }
-        let state = if self.pad.waiting {
-            self.pad.waiting = !state.neutral();
-            State::default()
-        } else {
-            state
-        };
+        let state = state.rested(&mut self.pad.waits);
         let old = std::mem::replace(&mut self.pad.last, state);
         let pressed = |b| state.held(b) && !old.held(b);
         if !state.neutral() && old != state {

@@ -1,4 +1,4 @@
-use super::{Shared, fault, format::formats, memory::Core};
+use super::{Shared, format::formats, memory::Core};
 use std::{ffi::c_void, mem::ManuallyDrop};
 use taktvale_gpu::*;
 use windows::{
@@ -177,13 +177,13 @@ pub fn root(
                 String::from_utf8_lossy(text)
             )));
         }
-        made.map_err(|e| fault(name, e))?;
+        made.map_err(|e| core.fault(name, e))?;
         let blob = blob.ok_or_else(|| Error::invalid("no root signature came back"))?;
         let bytes =
             std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
         core.device.0.CreateRootSignature(0, bytes)
     }
-    .map_err(|e| fault(name, e))?;
+    .map_err(|e| core.fault(name, e))?;
     Ok(Root {
         signature: Shared(signature),
         groups: places,
@@ -322,7 +322,8 @@ pub fn graphics(
     };
     core.count();
     // SAFETY: The shaders and the input layout outlive the call.
-    unsafe { core.device.0.CreateGraphicsPipelineState(&state) }.map_err(|e| fault(desc.name, e))
+    unsafe { core.device.0.CreateGraphicsPipelineState(&state) }
+        .map_err(|e| core.fault(desc.name, e))
 }
 pub fn compute(
     core: &Core,
@@ -337,5 +338,6 @@ pub fn compute(
     };
     core.count();
     // SAFETY: The shader outlives the call.
-    unsafe { core.device.0.CreateComputePipelineState(&state) }.map_err(|e| fault(desc.name, e))
+    unsafe { core.device.0.CreateComputePipelineState(&state) }
+        .map_err(|e| core.fault(desc.name, e))
 }

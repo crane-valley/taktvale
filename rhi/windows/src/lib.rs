@@ -1,5 +1,8 @@
 //! Windows host services. Dedicated servers do not depend on this crate.
 
+#[cfg(all(windows, target_arch = "x86_64", feature = "crash"))]
+pub mod crash;
+
 #[cfg(feature = "player")]
 pub mod player;
 

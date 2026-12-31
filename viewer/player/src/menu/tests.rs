@@ -97,6 +97,24 @@ fn the_press_that_wins_the_seat_acts_and_a_copy_continues_it() {
 }
 
 #[test]
+fn a_worn_stick_does_not_silence_the_buttons_of_the_menu() {
+    let mut m = Menu::silent(SAMPLE);
+    let press = |m: &mut Menu, mask| {
+        let keys = [mask, 0].map(|bits| {
+            let state = State::xinput(bits, [0; 2], [0, 0, 19000, 0]);
+            m.process(Some(Family::Xbox), state).keys
+        });
+        keys.concat()
+    };
+    m.process(Some(Family::Xbox), State::default());
+    press(&mut m, 16);
+    assert!(m.visible());
+    press(&mut m, 0x2000);
+    assert!(!m.visible());
+    assert_eq!(press(&mut m, 0x1000), [(Key::E, true), (Key::E, false)])
+}
+
+#[test]
 fn pad_can_edit_save_reset_and_quit_without_a_keyboard() {
     let mut m = Menu::silent(SAMPLE);
     let press = |m: &mut Menu, mask| {

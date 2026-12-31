@@ -493,13 +493,17 @@ fn vacant(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn launch(mut trip: Trip, smoke: bool, out: Option<&Path>) -> Result<Trip> {
+fn launch(trip: Trip, smoke: bool, out: Option<&Path>) -> Result<()> {
     out.map_or(Ok(()), vacant)?;
+    open(trip, smoke, |trip| finish(&trip, out))
+}
+
+fn open(mut trip: Trip, smoke: bool, leave: impl FnOnce(Trip) -> Result<()> + Send) -> Result<()> {
     if !smoke {
         let online = trip.connected();
         trip.desk.menu.start("emberford.json", online)
     }
-    play::run(trip, smoke)
+    play::run(trip, smoke, leave)
 }
 
 fn finish(trip: &Trip, out: Option<&Path>) -> Result<()> {
@@ -530,13 +534,13 @@ pub fn run(args: &[String]) -> Result<()> {
             if op == "play" {
                 trip.pilot = Pilot::Local
             }
-            finish(&launch(trip, op == "smoke", None)?, None)
+            launch(trip, op == "smoke", None)
         }
         [op, new, rest @ ..] if op == "record" => {
             let out = Some(Path::new(new));
             let mut trip = Trip::new(&mission(rest)?, slot, look)?;
             trip.pilot = Pilot::Local;
-            finish(&launch(trip, false, out)?, out)
+            launch(trip, false, out)
         }
         [op, file, new] if op == "resume" => {
             let out = Some(Path::new(new));
@@ -544,12 +548,9 @@ pub fn run(args: &[String]) -> Result<()> {
             trip.seek(trip.record.as_ref().map_or(0, |save| save.tick))?;
             (trip.record, trip.pilot) = (None, Pilot::Local);
             ensure!(!trip.done(), "This expedition is over");
-            finish(&launch(trip, false, out)?, out)
+            launch(trip, false, out)
         }
-        [op, file] if op == "replay" => finish(
-            &launch(replay(saved(file)?, slot, look)?, false, None)?,
-            None,
-        ),
+        [op, file] if op == "replay" => launch(replay(saved(file)?, slot, look)?, false, None),
         [op, rest @ ..] if op == "host" || op == "join" => link::launch(op, rest, look),
         [op, tick, new, rest @ ..] if op == "capture" => {
             let mut trip = match rest {

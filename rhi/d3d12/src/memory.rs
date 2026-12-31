@@ -1,4 +1,4 @@
-use super::{Shared, fault, format::formats};
+use super::{Shared, fault, format::formats, loader::Sheet, marks::Marks};
 use crate::platform::Platform;
 use std::sync::{
     Mutex, MutexGuard, PoisonError,
@@ -28,10 +28,34 @@ pub struct Core {
     pub last_copy: Mutex<u64>,
     /// Batches that were dropped before their copies were done.
     pub dropped: Mutex<Vec<(u64, Vec<Shared<ID3D12Resource>>)>>,
+    /// What closed loaders leave to the next ones. Their copies may still run.
+    pub sheets: Mutex<Vec<Sheet>>,
     pub made: AtomicU64,
+    pub marks: Option<Marks>,
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        let last = *lock(&self.last_copy);
+        let _ = self.wait_for_copies(last);
+    }
 }
 
 impl Core {
+    pub fn removed(&self) -> Option<String> {
+        let why = self.platform.0.healthy().err()?;
+        let passes = self.marks.as_ref().and_then(Marks::report);
+        Some(match passes {
+            Some(passes) => format!("{why:#}, {passes}"),
+            None => format!("{why:#}"),
+        })
+    }
+    pub fn fault(&self, place: &str, e: windows::core::Error) -> Error {
+        match (fault(place, e), self.removed()) {
+            (Error::Lost(text), Some(why)) => Error::Lost(format!("{text}: {why}")),
+            (e, _) => e,
+        }
+    }
     pub fn count(&self) {
         self.made.fetch_add(1, Ordering::Relaxed);
     }
@@ -43,7 +67,7 @@ impl Core {
             *last += 1;
             self.copies.0.Signal(&self.copied.0, *last)
         }
-        .map_err(|e| fault("copy queue", e))?;
+        .map_err(|e| self.fault("copy queue", e))?;
         Ok(*last)
     }
     pub fn wait_for_copies(&self, value: u64) -> windows::core::Result<()> {
@@ -97,8 +121,8 @@ impl Core {
                 .0
                 .CreateCommittedResource(&heap, flags, &desc, state, None, &mut out)
         }
-        .map_err(|e| fault(name, e))?;
-        named(out, name)
+        .map_err(|e| self.fault(name, e))?;
+        self.named(out, name)
     }
     pub fn device_buffer(&self, desc: &BufferDesc) -> Result<ID3D12Resource> {
         let flags = if desc.uses.contains(BufferUse::STORAGE_WRITE) {
@@ -149,8 +173,8 @@ impl Core {
                 }
             }
         }
-        .map_err(|e| fault(desc.name, e))?;
-        named(out, desc.name)
+        .map_err(|e| self.fault(desc.name, e))?;
+        self.named(out, desc.name)
     }
     pub fn placed(
         &self,
@@ -186,8 +210,8 @@ impl Core {
                 }
             }
         }
-        .map_err(|e| fault(desc.name, e))?;
-        named(out, desc.name)
+        .map_err(|e| self.fault(desc.name, e))?;
+        self.named(out, desc.name)
     }
     pub fn heap(&self, size: u64, align: u64, flags: D3D12_HEAP_FLAGS) -> Result<ID3D12Heap> {
         let desc = D3D12_HEAP_DESC {
@@ -202,16 +226,16 @@ impl Core {
         let mut out = None::<ID3D12Heap>;
         self.count();
         // SAFETY: The description outlives the call, which writes `out`.
-        unsafe { self.device.0.CreateHeap(&desc, &mut out) }.map_err(|e| fault("heap", e))?;
+        unsafe { self.device.0.CreateHeap(&desc, &mut out) }.map_err(|e| self.fault("heap", e))?;
         out.ok_or_else(|| Error::invalid("no heap came back"))
     }
-}
-
-fn named(resource: Option<ID3D12Resource>, name: &str) -> Result<ID3D12Resource> {
-    let resource = resource.ok_or_else(|| Error::invalid(format!("{name}: nothing came back")))?;
-    // SAFETY: The string outlives the call, which copies it.
-    unsafe { resource.SetName(&HSTRING::from(name)) }.map_err(|e| fault(name, e))?;
-    Ok(resource)
+    fn named(&self, resource: Option<ID3D12Resource>, name: &str) -> Result<ID3D12Resource> {
+        let resource =
+            resource.ok_or_else(|| Error::invalid(format!("{name}: nothing came back")))?;
+        // SAFETY: The string outlives the call, which copies it.
+        unsafe { resource.SetName(&HSTRING::from(name)) }.map_err(|e| self.fault(name, e))?;
+        Ok(resource)
+    }
 }
 
 pub fn resource_desc(desc: &TextureDesc) -> Result<D3D12_RESOURCE_DESC> {
@@ -339,7 +363,7 @@ impl Descriptors {
                 .device
                 .0
                 .CreateDescriptorHeap(&desc)
-                .map_err(|e| fault("descriptors", e))?;
+                .map_err(|e| core.fault("descriptors", e))?;
             (
                 heap,
                 core.device.0.GetDescriptorHandleIncrementSize(kind) as usize,
@@ -386,7 +410,7 @@ impl Chunk {
         )?;
         let mut at = std::ptr::null_mut();
         // SAFETY: An upload buffer may stay mapped for its whole life.
-        unsafe { resource.Map(0, None, Some(&mut at)) }.map_err(|e| fault("upload", e))?;
+        unsafe { resource.Map(0, None, Some(&mut at)) }.map_err(|e| core.fault("upload", e))?;
         Ok(Self {
             // SAFETY: Returns the address of a buffer.
             address: unsafe { resource.GetGPUVirtualAddress() },

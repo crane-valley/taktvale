@@ -1,4 +1,4 @@
-use super::{Pilot, Trip, USAGE, bounded, launch as open, mission, vacant};
+use super::{Pilot, Trip, USAGE, bounded, mission, open, vacant};
 use crate::client::look::Look;
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::json;
@@ -304,7 +304,10 @@ pub fn launch(op: &str, args: &[String], look: Look) -> Result<()> {
     let mut trip = Trip::new(party.log().game().mission(), slot.into(), look)?;
     trip.pilot = if guided { Pilot::Guide } else { Pilot::Local };
     trip.link = Some(Link::open(party, guided));
-    let mut trip = open(trip, false, out)?;
+    open(trip, false, |trip| leave(trip, op, slot, out))
+}
+
+fn leave(mut trip: Trip, op: &str, slot: u8, out: Option<&Path>) -> Result<()> {
     trip.hang_up()?;
     let Some(link) = &mut trip.link else {
         bail!("The party is gone")

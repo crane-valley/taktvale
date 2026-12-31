@@ -1,5 +1,5 @@
 use crate::{
-    Clear, Fault, Graph, Image, PassId, Result,
+    Blob, Clear, Fault, Graph, Image, PassId, Result,
     graph::{ColorUse, DepthUse, Kind, Origin, Parts, Pass, Use, Way},
     ledger::State,
     schedule::{Frame, Scratch},
@@ -409,20 +409,15 @@ struct Made {
     all: Attached,
     target: Target,
 }
-impl Made {
-    fn new<D: Device>(device: &mut D, name: &str, all: Attached) -> Result<Self> {
-        let desc = TargetDesc {
+impl Attached {
+    fn target<D: Device>(&self, device: &mut D, name: &str) -> Result<Target> {
+        Ok(device.create_target(&TargetDesc {
             name,
-            colors: &all.colors,
-            resolves: &all.resolves,
-            depth: all.depth,
-            inputs: &all.inputs,
-        };
-        Ok(Self {
-            target: device.create_target(&desc)?,
-            name: name.to_owned(),
-            all,
-        })
+            colors: &self.colors,
+            resolves: &self.resolves,
+            depth: self.depth,
+            inputs: &self.inputs,
+        })?)
     }
 }
 
@@ -437,9 +432,12 @@ impl<D: Device> Maker<'_, D> {
         if let Some(t) = self.targets.iter().find(|t| t.all == all) {
             return Ok(t.target);
         }
-        let made = Made::new(self.device, name, all)?;
-        let target = made.target;
-        self.targets.push(made);
+        let target = all.target(self.device, name)?;
+        self.targets.push(Made {
+            name: name.to_owned(),
+            all,
+            target,
+        });
         Ok(target)
     }
     fn undo(self) {
@@ -718,30 +716,44 @@ impl Plan {
     }
 
     /// For a surface whose images are new and as large as before. Everything
-    /// else stays, history too.
+    /// else stays, history too. After an error it can be called again.
     pub fn renew_surface<D: Device>(&mut self, device: &mut D) -> Result<()> {
         let surface = |c: &ColorView| matches!(c, ColorView::Surface(_));
         for made in &mut self.owned_targets {
             if !made.all.colors.iter().any(surface) {
                 continue;
             }
-            let old = made.target;
-            device.destroy_target(old)?;
-            *made = Made::new(device, &made.name, std::mem::take(&mut made.all))?;
+            let new = made.all.target(device, &made.name)?;
+            let old = std::mem::replace(&mut made.target, new);
             let known = self.targets.iter_mut().flatten().flatten();
-            known.filter(|t| **t == old).for_each(|t| *t = made.target)
+            known.filter(|t| **t == old).for_each(|t| *t = new);
+            device.destroy_target(old)?
         }
         Ok(())
     }
 
+    /// For a buffer that was made anew, such as a larger one. Everything else
+    /// stays, history too. The ledger has to know the new one, and the groups
+    /// that name the old one are the caller's.
+    pub fn replace_buffer(&mut self, blob: Blob, new: Buffer) -> Result<()> {
+        let item = self.items.get_mut(blob.resource as usize);
+        let Some(Origin::Buffer(buffer)) = item.map(|i| &mut i.origin) else {
+            return Err(Fault::Misuse("the plan has no such buffer".into()));
+        };
+        *buffer = new;
+        Ok(())
+    }
+
+    /// Goes on after an error, so that nothing is left, and gives the first.
     pub fn destroy<D: Device>(self, device: &mut D) -> Result<()> {
+        let mut done = Ok(());
         for t in self.owned_targets {
-            device.destroy_target(t.target)?
+            done = done.and(device.destroy_target(t.target))
         }
         for t in self.owned {
-            device.destroy_texture(t)?
+            done = done.and(device.destroy_texture(t))
         }
-        Ok(())
+        Ok(done?)
     }
 
     /// The texture behind an image. History pairs swap with every submitted

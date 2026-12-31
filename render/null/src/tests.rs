@@ -890,6 +890,7 @@ fn samples_are_resolved_at_the_end_of_the_pass() {
         d.create_texture(&many(Format::Rgba16Float)).unwrap(),
         d.create_texture(&color()).unwrap(),
     );
+    let window = d.create_surface(Format::Rgba16Float, [64; 2]).unwrap();
     let view = |texture| ColorView::Texture {
         texture,
         mip: 0,
@@ -905,6 +906,8 @@ fn samples_are_resolved_at_the_end_of_the_pass() {
     };
     assert!(message(make(&[view(soft), view(flat)], &[])).contains("x1, the target"));
     assert!(message(make(&[view(flat)], &[Some(view(flat))])).contains("does not resolve"));
+    let onto = [Some(ColorView::Surface(window))];
+    assert!(message(make(&[view(soft)], &onto)).contains("only drawn into"));
     let target = make(&[view(soft)], &[Some(view(flat))]).unwrap();
     let mut attempt = |after: Access| {
         play(&mut d, |mut c| {
@@ -1375,6 +1378,44 @@ fn copies_of_one_pass_write_no_place_twice() {
     attempt(32, [4, 0]).unwrap();
     assert!(attempt(28, [4, 0]).is_err());
     assert!(attempt(32, [3, 3]).is_err());
+}
+
+#[test]
+fn an_image_holds_something_once_copies_cover_all_of_it() {
+    let mut d = device();
+    let uses = TextureUse::COPY_TARGET | TextureUse::COPY_SOURCE;
+    let flat = TextureDesc::flat("picture", Format::Rgba8Unorm, [8; 2], uses);
+    let volume = TextureDesc {
+        shape: Shape::Volume { depth: 2 },
+        size: [4; 2],
+        ..flat
+    };
+    let mut attempt = |desc: &TextureDesc, places: &[(u32, [u32; 2])]| {
+        let texture = d.create_texture(desc).unwrap();
+        play(&mut d, |mut c| {
+            c.barriers(&[to(texture, Access::NONE, Access::COPY_TARGET)]);
+            let mut copies = c.copies("send", None);
+            for &(layer, origin) in places {
+                let part = TexturePart {
+                    layer,
+                    origin,
+                    ..TexturePart::whole(texture)
+                };
+                copies.write_texture(part, [4; 2], 16, &[0; 64])
+            }
+            let mut c = copies.end();
+            c.barriers(&[to(texture, Access::COPY_TARGET, Access::COPY_SOURCE)]);
+            let mut copies = c.copies("read", None);
+            let _ = copies.read_texture(TexturePart::whole(texture), [4; 2]);
+            copies.end()
+        })
+    };
+    let quarters = [[0, 0], [4, 0], [0, 4], [4, 4]].map(|origin| (0, origin));
+    attempt(&flat, &quarters).unwrap();
+    assert!(message(attempt(&flat, &quarters[3..])).contains("before anything wrote it"));
+    let slices = [0, 1].map(|layer| (layer, [0, 0]));
+    attempt(&volume, &slices).unwrap();
+    assert!(message(attempt(&volume, &slices[1..])).contains("before anything wrote it"));
 }
 
 #[test]

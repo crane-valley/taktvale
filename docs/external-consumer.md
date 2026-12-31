@@ -59,6 +59,15 @@ run(&config, |client| {
 | [`Screen`](../client/src/screen.rs) | Calls your closure to open the device, the surface and everything that you make on it. It does so again after a loss of the device. Keep nothing of the device outside of it. |
 | [`build`](../tools/shaders/src/build.rs) | Compiles your HLSL in a build script, compares each binding and structure with the Rust side and writes the code to include. It uses the compiler of the newest installed Windows SDK unless `TAKTVALE_SHADERS_DXC` names another one. Keep the shaders in a folder of their own, because a change in it runs the script again. |
 
+Save inside of the closure. When the player signs out or shuts Windows down,
+the game gets a stop and the window waits up to four seconds for the closure to
+return. Windows may end the process right after that, before `run` returns.
+
+`windows::window::scaled` turns a size at 96 DPI into the pixels of the primary
+monitor for `Config`. A window that does not fit on its monitor opens smaller.
+The window shows the icon with the resource number 1 of your program. Without
+one it has the default icon of Windows.
+
 The crates below are there as `taktvale_client::{shell, windows, gpu, frame, kit, d3d12}`.
 Feature `vulkan` adds the [Vulkan backend](adr/0002-rendering-layers.md). Keep the
 rules of the game and their tests in a crate without these dependencies.

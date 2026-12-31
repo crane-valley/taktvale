@@ -596,7 +596,10 @@ fn launch(mut g: Village, smoke: bool, record: Option<&Path>) -> Result<()> {
     if !smoke {
         g.desk.menu.start("alder-reach.json", g.connected());
     }
-    let mut g = play::run(g, smoke)?;
+    play::run(g, smoke, |g| finish(g, record))
+}
+
+fn finish(mut g: Village, record: Option<&Path>) -> Result<()> {
     if let Some(host) = &mut g.host
         && let Some(result) = host.finish()?
     {
