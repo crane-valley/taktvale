@@ -1,4 +1,19 @@
 use super::*;
+use crate::online::{Game, identity};
+
+struct Keys(std::path::PathBuf);
+impl Keys {
+    fn new(name: &str) -> io::Result<Self> {
+        let dir = std::env::temp_dir().join(format!("taktvale-room-{name}-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        Ok(Self(dir))
+    }
+}
+impl Drop for Keys {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 #[test]
 fn a_shared_source_cannot_consume_the_entire_handshake_budget() {
@@ -36,6 +51,34 @@ fn a_shared_source_cannot_consume_the_entire_handshake_budget() {
 }
 
 #[test]
+fn a_member_without_a_game_cannot_keep_the_others_out() -> io::Result<()> {
+    let root = Keys::new("tunnels")?;
+    let dir = root.0.join("private");
+    identity::provision(Game::Alder, 2, &dir, true)?;
+    let host = Identity::read(&dir.join("host"))?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let room = Entrance::Listen(listener).open(host)?;
+    let arrive = |member: &str| -> io::Result<transport::Remote> {
+        let id = Identity::read(&dir.join(member))?;
+        transport::prepare(&id, &[room.endpoint], false)
+    };
+    for (member, limit) in [("player-1", PLAYING), ("observer-1", OBSERVING)] {
+        let mut idle = (0..limit)
+            .map(|_| arrive(member))
+            .collect::<io::Result<Vec<_>>>()?;
+        assert!(arrive(member).is_err(), "{member}");
+        arrive(&member.replace('1', "2"))?;
+        idle.pop();
+        let start = Instant::now();
+        while arrive(member).is_err() {
+            assert!(start.elapsed() < Duration::from_secs(5), "{member}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn idle_room_renewals_are_spread_and_include_time_registering_other_lanes() {
     let mut prior = Duration::ZERO;
     for lane in 1..=2 * SEATS as u8 {
@@ -60,16 +103,7 @@ fn a_failed_first_address_does_not_hide_a_listening_one() -> io::Result<()> {
 
 #[test]
 fn a_room_checks_certificate_routes_for_both_tls_layers() -> io::Result<()> {
-    use crate::online::{Game, identity};
-    let root = std::env::temp_dir().join(format!("taktvale-room-lanes-{}", std::process::id()));
-    std::fs::create_dir(&root)?;
-    struct Keys(std::path::PathBuf);
-    impl Drop for Keys {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let root = Keys(root);
+    let root = Keys::new("lanes")?;
     for seats in 2..=4 {
         for readers in [false, true] {
             let dir = root.0.join(format!("{seats}-{readers}"));

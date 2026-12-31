@@ -19,9 +19,11 @@ use taktvale_host::admission::{Admission, Permit};
 use taktvale_host::replication::Feed;
 
 const SEATS: usize = 4;
-const WORKERS: usize = 24;
+const PLAYING: usize = 2;
+const OBSERVING: usize = 1;
 const NEGOTIATING: usize = 12;
 const PER_ADDRESS: usize = 8;
+const WORKERS: usize = SEATS * (PLAYING + OBSERVING) + NEGOTIATING;
 
 #[derive(Default)]
 struct Handshakes(Vec<Weak<IpAddr>>);
@@ -52,22 +54,26 @@ impl Handshakes {
 
 type Sender = SyncSender<(TcpStream, Permit)>;
 
+#[derive(Clone)]
 struct Readers {
     tx: Sender,
     open: Weak<AtomicUsize>,
-    slots: Mutex<[Weak<()>; SEATS]>,
 }
 
-impl Readers {
-    fn claim(&self, seat: u8, tunnel: &Arc<()>) -> io::Result<()> {
-        let mut slots = self
-            .slots
+#[derive(Default)]
+struct Tunnels(Mutex<[[Weak<()>; PLAYING]; SEATS * 2]>);
+
+impl Tunnels {
+    fn claim(&self, lane: u8, limit: usize, tunnel: &Arc<()>) -> io::Result<()> {
+        let mut lanes = self
+            .0
             .lock()
-            .map_err(|_| invalid("Observation admission stopped"))?;
-        let slot = &mut slots[usize::from(seat) - 1];
-        if slot.strong_count() != 0 {
-            return Err(invalid("This observer is already connected"));
-        }
+            .map_err(|_| invalid("Room admission stopped"))?;
+        let slot = lanes[usize::from(lane) - 1]
+            .iter_mut()
+            .take(limit)
+            .find(|slot| slot.strong_count() == 0)
+            .ok_or_else(|| invalid("This seat is already connected"))?;
         *slot = Arc::downgrade(tunnel);
         Ok(())
     }
@@ -76,8 +82,9 @@ impl Readers {
 #[derive(Clone)]
 struct Queue {
     tx: Sender,
-    readers: Option<Arc<Readers>>,
+    readers: Option<Readers>,
     open: Weak<AtomicUsize>,
+    tunnels: Arc<Tunnels>,
 }
 
 pub(super) struct Active {
@@ -148,10 +155,10 @@ fn admit(
             .readers
             .as_ref()
             .ok_or_else(|| invalid("No observations"))?;
-        let seat = lane - id.seats();
-        readers.claim(seat, &tunnel)?;
-        (&readers.tx, seat, &readers.open)
+        queue.tunnels.claim(lane, OBSERVING, &tunnel)?;
+        (&readers.tx, lane - id.seats(), &readers.open)
     } else {
+        queue.tunnels.claim(lane, PLAYING, &tunnel)?;
         (&queue.tx, lane, &queue.open)
     };
     drop(handshake);
@@ -266,11 +273,10 @@ impl Entrance {
         let (readers, observations) = if let Some(errors) = &active.readers {
             let (tx, rx) = sync_channel(SEATS);
             (
-                Some(Arc::new(Readers {
+                Some(Readers {
                     tx,
                     open: Arc::downgrade(errors),
-                    slots: Mutex::default(),
-                })),
+                }),
                 Some(Feed::invited(rx)),
             )
         } else {
@@ -280,6 +286,7 @@ impl Entrance {
             tx,
             readers,
             open: Arc::downgrade(&active.errors),
+            tunnels: Arc::default(),
         };
         let endpoint;
         match self {
