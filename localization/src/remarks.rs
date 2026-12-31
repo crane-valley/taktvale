@@ -9,11 +9,12 @@ pub fn remarks(text: &str, tag: &str) -> Vec<&'static str> {
     }) {
         found.push("combining mark or single Hangul jamo. Use the composed letter");
     }
-    if letters
-        .windows(3)
-        .any(|part| matches!(part, ['0'..='9' | '#' | '}', ' ', '%']))
-    {
-        found.push("ordinary space before %. Use U+202F or U+00A0");
+    if text.match_indices('%').any(|(at, _)| {
+        let number = text[..at].trim_end_matches(' ');
+        number.len() < at
+            && number.ends_with(|c: char| c.is_ascii_digit() || matches!(c, '#' | '}'))
+    }) {
+        found.push("ordinary space before %. Remove it or use U+202F or U+00A0");
     }
     if tag == "fr"
         && letters
@@ -24,7 +25,7 @@ pub fn remarks(text: &str, tag: &str) -> Vec<&'static str> {
     }
     if tag == "ru"
         && text.split(|c: char| !c.is_alphabetic()).any(|word| {
-            word.contains(|c: char| c.is_ascii_alphabetic())
+            word.contains(|c: char| c < '\u{250}')
                 && word.contains(|c: char| matches!(c, '\u{400}'..='\u{52f}'))
         })
     {

@@ -76,7 +76,9 @@ impl Book {
                     if line.text.len() > 1024 {
                         return None;
                     }
-                    offset += line.source.chars().filter(|c| !c.is_whitespace()).count();
+                    let hidden = ['\u{ad}', '\u{200b}', '\u{2060}'];
+                    let shown = |c: &char| !c.is_whitespace() && !hidden.contains(c);
+                    offset += line.source.chars().filter(shown).count();
                     lines.push(line.text.into_owned());
                 }
                 pages.push(Page {
