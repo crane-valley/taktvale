@@ -7,7 +7,6 @@ use std::{
     os::windows::{ffi::OsStrExt, io::FromRawHandle},
     panic::{self, PanicHookInfo},
     path::{Path, absolute},
-    process,
     ptr::null_mut,
     sync::{
         OnceLock,
@@ -22,7 +21,10 @@ use windows::{
         Foundation::{
             ERROR_FILE_EXISTS, EXCEPTION_ACCESS_VIOLATION, GENERIC_WRITE, MAX_PATH, SYSTEMTIME,
         },
-        Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ},
+        Storage::FileSystem::{
+            CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_DELETE_ON_CLOSE,
+            FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ,
+        },
         System::{
             Diagnostics::Debug::{
                 CONTEXT, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
@@ -91,11 +93,9 @@ pub fn keep(folder: &Path, about: &str) -> io::Result<()> {
         "{about}\nWindows {}.{}.{}\n",
         version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber
     );
-    let probe = folder.join(format!("{}.tmp", process::id()));
-    File::create(&probe)?;
-    let _ = fs::remove_file(probe);
     let name = full.len() - NAME.len();
     let reports = Reports { head, path, name };
+    drop(reports.begin(FILE_FLAG_DELETE_ON_CLOSE)?);
     REPORTS
         .set(reports)
         .map_err(|_| io::ErrorKind::AlreadyExists)?;
@@ -179,7 +179,7 @@ struct Reports {
     name: usize,
 }
 impl Reports {
-    fn begin(&self) -> io::Result<File> {
+    fn begin(&self, flags: FILE_FLAGS_AND_ATTRIBUTES) -> io::Result<File> {
         let mut path = self.path;
         loop {
             // SAFETY: Only gives a plain value.
@@ -211,7 +211,7 @@ impl Reports {
                     FILE_SHARE_READ,
                     None,
                     CREATE_NEW,
-                    FILE_ATTRIBUTE_NORMAL,
+                    flags,
                     None,
                 )
                 .map(|f| File::from_raw_handle(f.0))
@@ -233,7 +233,7 @@ impl Reports {
         }
     }
     fn panicked(&self, why: &PanicHookInfo<'_>) -> io::Result<()> {
-        let mut file = self.begin()?;
+        let mut file = self.begin(FILE_ATTRIBUTE_NORMAL)?;
         let thread = thread::current();
         write!(file, "panic in thread {}", thread.name().unwrap_or("?"))?;
         if let Some(at) = why.location() {
@@ -259,7 +259,7 @@ impl Reports {
     unsafe fn crashed(&self, info: &EXCEPTION_POINTERS) -> io::Result<()> {
         // SAFETY: Both records live as long as the exception.
         let (record, context) = unsafe { (&*info.ExceptionRecord, &*info.ContextRecord) };
-        let mut file = self.begin()?;
+        let mut file = self.begin(FILE_ATTRIBUTE_NORMAL)?;
         let (code, address) = (record.ExceptionCode, record.ExceptionAddress as usize);
         writeln!(file, "exception {:08x} at {}", code.0, Place(address))?;
         if code == EXCEPTION_ACCESS_VIOLATION {
