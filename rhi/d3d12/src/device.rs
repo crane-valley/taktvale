@@ -36,17 +36,25 @@ const TARGETS: u32 = 1 << 10;
 const STAMPS: u32 = 512;
 const LISTS: usize = 6;
 
+/// What a device may use of the runtime and the GPU. The older ones are there to
+/// be tested where a newer one runs.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum Barriers {
+pub enum Runtime {
+    /// Everything that the device reports.
     #[default]
     Newest,
+    /// Resource states in place of enhanced barriers.
     States,
+    /// No render passes, but enhanced barriers.
+    Passless,
+    /// As `States`, without render passes and with heaps of tier 1.
+    Oldest,
 }
 
 #[derive(Clone, Default, Debug)]
 pub struct Config {
     pub options: Options,
-    pub barriers: Barriers,
+    pub runtime: Runtime,
     pub within: Option<Support>,
 }
 
@@ -158,6 +166,7 @@ struct Arrival {
 
 pub struct Direct3d12 {
     pub(super) core: Arc<Core>,
+    offered: Tiers,
     pub(super) tiers: Tiers,
     id: DeviceId,
     pub(super) queue: Shared<ID3D12CommandQueue>,
@@ -194,7 +203,8 @@ impl Direct3d12 {
         let platform =
             Platform::open(config.options).map_err(|e| Error::unsupported(format!("{e:#}")))?;
         let device = platform.device.clone();
-        let tiers = tiers(&device)?;
+        let offered = tiers(&device)?;
+        let tiers = offered.within(config.runtime);
         let memory = {
             // SAFETY: Returns a description by value.
             let desc = unsafe { platform.adapter.GetDesc3() }.map_err(|e| fault("adapter", e))?;
@@ -205,10 +215,8 @@ impl Direct3d12 {
             support = support.both(limit);
             support.check()?
         }
-        let modern = match config.barriers {
-            Barriers::Newest if tiers.enhanced_barriers => {
-                device.cast::<ID3D12Device10>().ok().map(Shared)
-            }
+        let modern = match device.cast::<ID3D12Device10>() {
+            Ok(d) if tiers.enhanced_barriers => Some(Shared(d)),
             _ => None,
         };
         let queue = |kind| -> Result<ID3D12CommandQueue> {
@@ -304,6 +312,7 @@ impl Direct3d12 {
             unsafe { direct.GetTimestampFrequency() }.map_err(|e| fault("timers", e))?;
         let id = DeviceId::next();
         Ok(Self {
+            offered,
             tiers,
             id,
             queue: Shared(direct),
@@ -348,12 +357,16 @@ impl Direct3d12 {
         self.core.platform.0.identity()
     }
     pub fn describe(&self) -> String {
+        let (has, uses) = (self.offered, self.tiers);
         format!(
-            "enhanced barriers {} used {}, render pass tier {}, mixed heaps {}",
-            self.tiers.enhanced_barriers,
+            "enhanced barriers {} used {}, render passes {} used {} tier {}, mixed heaps {} used {}",
+            has.enhanced_barriers,
             self.core.modern.is_some(),
-            self.tiers.render_passes,
-            self.tiers.mixed_heaps
+            has.render_passes,
+            uses.render_passes,
+            has.pass_tier,
+            has.mixed_heaps,
+            uses.mixed_heaps
         )
     }
     pub fn video_memory(&self) -> Result<VideoMemory> {

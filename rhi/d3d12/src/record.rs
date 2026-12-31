@@ -1,7 +1,7 @@
 use super::{
     Shared,
     barrier::{Batch, OldBatch, Part, born, states},
-    device::{Direct3d12, PipelineEntry, Reading},
+    device::{Direct3d12, PipelineEntry, Reading, TargetEntry},
     fault,
     format::formats,
     memory::{Core, Page, lock, write_rows},
@@ -575,6 +575,8 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             view: Rect::of([0; 2]),
             cut: RECT::default(),
             _resolves: Vec::with_capacity(desc.colors.len()),
+            resolved: vec![],
+            discarded: vec![],
         };
         let begun = r.begin(desc).map_err(|e| e.at(desc.name));
         r.c.keep(begun);
@@ -850,6 +852,60 @@ pub struct Raster<'r> {
     cut: RECT,
     // The runtime reads them again when the pass ends, so they never move.
     _resolves: Vec<D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS>,
+    resolved: Vec<(Image<'r>, Image<'r>)>,
+    discarded: Vec<(&'r Shared<ID3D12Resource>, u32)>,
+}
+
+struct Image<'r> {
+    resource: &'r Shared<ID3D12Resource>,
+    format: DXGI_FORMAT,
+    place: Option<u32>,
+    part: Part,
+    index: u32,
+}
+fn image(d: &Direct3d12, view: ColorView) -> Result<Image<'_>> {
+    Ok(match view {
+        ColorView::Surface(s) => {
+            let s = d.screens.get(s)?;
+            Image {
+                resource: &s.images[s.at],
+                format: formats(s.info.format).unwrap().target,
+                place: Some(s.places[s.at]),
+                part: Part {
+                    mips: (0, 1),
+                    layers: (0, 1),
+                },
+                index: 0,
+            }
+        }
+        ColorView::Texture {
+            texture,
+            mip,
+            layer,
+        } => {
+            let t = d.textures.get(texture)?;
+            Image {
+                resource: &t.resource,
+                format: t.formats.target,
+                place: None,
+                part: Part {
+                    mips: (mip, 1),
+                    layers: (layer, 1),
+                },
+                index: mip + layer * t.desc.mips,
+            }
+        }
+    })
+}
+fn discard(list: &ID3D12GraphicsCommandList4, resource: &ID3D12Resource, index: u32) {
+    let region = D3D12_DISCARD_REGION {
+        FirstSubresource: index,
+        NumSubresources: 1,
+        ..Default::default()
+    };
+    // SAFETY: The resource is an attachment that the pass may write, so it is in
+    // the state that this needs.
+    unsafe { list.DiscardResource(resource, Some(&region)) }
 }
 
 fn rect(r: Rect) -> RECT {
@@ -912,27 +968,25 @@ impl Raster<'_> {
                 "the surface has newer images than its target",
             ));
         }
+        if d.tiers.render_passes {
+            self.begin_pass(target, desc)?
+        } else {
+            self.bind(target, desc)?
+        }
+        self.open = true;
+        let whole = Rect::of(target.size);
+        self.area = rect(desc.area.unwrap_or(whole));
+        (self.view, self.cut) = (whole, self.area);
+        self.viewport_of(whole);
+        self.cut(self.area);
+        Ok(())
+    }
+    fn begin_pass(&mut self, target: &TargetEntry, desc: &PassDesc) -> Result<()> {
+        let d = self.c.d();
         let mut colors = vec![];
         for (entry, ops) in target.colors.iter().zip(desc.colors) {
-            let (place, format, source) = match entry.view {
-                ColorView::Surface(s) => {
-                    let s = d.screens.get(s)?;
-                    (s.places[s.at], s.info.format, (&s.images[s.at], 0))
-                }
-                ColorView::Texture {
-                    texture,
-                    mip,
-                    layer,
-                } => {
-                    let t = d.textures.get(texture)?;
-                    (
-                        entry.place,
-                        t.desc.format,
-                        (&t.resource, mip + layer * t.desc.mips),
-                    )
-                }
-            };
-            let format = formats(format).unwrap().target;
+            let source = image(d, entry.view)?;
+            let format = source.format;
             let clear = |c| D3D12_CLEAR_VALUE {
                 Format: format,
                 Anonymous: D3D12_CLEAR_VALUE_0 { Color: c },
@@ -950,23 +1004,10 @@ impl Raster<'_> {
             };
             let mut end = ending(ops.store);
             if let Some(resolve) = entry.resolve {
-                let (to, index) = match resolve {
-                    ColorView::Surface(s) => {
-                        let s = d.screens.get(s)?;
-                        (&s.images[s.at], 0)
-                    }
-                    ColorView::Texture {
-                        texture,
-                        mip,
-                        layer,
-                    } => {
-                        let t = d.textures.get(texture)?;
-                        (&t.resource, mip + layer * t.desc.mips)
-                    }
-                };
+                let to = image(d, resolve)?;
                 let part = D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS {
-                    SrcSubresource: source.1,
-                    DstSubresource: index,
+                    SrcSubresource: source.index,
+                    DstSubresource: to.index,
                     SrcRect: rect(Rect::of(target.size)),
                     ..Default::default()
                 };
@@ -974,10 +1015,12 @@ impl Raster<'_> {
                 let resolve = D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS {
                     // SAFETY: Borrowed pointers. Both textures outlive the submission.
                     pSrcResource: unsafe {
-                        std::mem::transmute_copy::<_, ManuallyDrop<_>>(&source.0.0)
+                        std::mem::transmute_copy::<_, ManuallyDrop<_>>(&source.resource.0)
                     },
                     // SAFETY: As above.
-                    pDstResource: unsafe { std::mem::transmute_copy::<_, ManuallyDrop<_>>(&to.0) },
+                    pDstResource: unsafe {
+                        std::mem::transmute_copy::<_, ManuallyDrop<_>>(&to.resource.0)
+                    },
                     SubresourceCount: 1,
                     pSubresourceParameters: self
                         ._resolves
@@ -991,7 +1034,7 @@ impl Raster<'_> {
                 self._resolves.push(part)
             }
             colors.push(D3D12_RENDER_PASS_RENDER_TARGET_DESC {
-                cpuDescriptor: d.colors.cpu(place),
+                cpuDescriptor: d.colors.cpu(source.place.unwrap_or(entry.place)),
                 BeginningAccess: begin,
                 EndingAccess: end,
             })
@@ -1041,8 +1084,6 @@ impl Raster<'_> {
                 StencilEndingAccess: stencil_end,
             })
         }
-        let whole = Rect::of(target.size);
-        self.area = rect(desc.area.unwrap_or(whole));
         let list = self.c.list();
         // SAFETY: The descriptions outlive the call. What the runtime reads at
         // the end of the pass is kept in `_resolves`.
@@ -1051,11 +1092,96 @@ impl Raster<'_> {
             let colors = (!colors.is_empty()).then_some(&colors[..]);
             list.BeginRenderPass(colors, depth, flags)
         }
-        self.open = true;
-        (self.view, self.cut) = (whole, self.area);
-        self.viewport_of(whole);
-        self.cut(self.area);
         Ok(())
+    }
+    fn bind(&mut self, target: &TargetEntry, desc: &PassDesc) -> Result<()> {
+        let (d, list) = (self.c.d(), self.c.list());
+        let (mut colors, mut depth) = (vec![], None);
+        for (entry, ops) in target.colors.iter().zip(desc.colors) {
+            let from = image(d, entry.view)?;
+            let at = d.colors.cpu(from.place.unwrap_or(entry.place));
+            match ops.load {
+                Load::Keep => {}
+                // SAFETY: The barrier before the pass made it a render target.
+                Load::Clear(c) => unsafe { list.ClearRenderTargetView(at, &c, None) },
+                Load::Undefined => discard(list, &from.resource.0, from.index),
+            }
+            if ops.store == Store::Discard {
+                self.discarded.push((from.resource, from.index))
+            }
+            if let Some(to) = entry.resolve {
+                self.resolved.push((from, image(d, to)?))
+            }
+            colors.push(at)
+        }
+        if let (Some((view, at)), Some(ops)) = (&target.depth, desc.depth) {
+            let t = d.textures.get(view.texture)?;
+            let at = d.depths.cpu(at + u32::from(ops.read_only));
+            let layers = (0..t.formats.planes).map(|plane| view.layer + plane * t.desc.layers);
+            let planes = layers.map(|layer| (&t.resource, layer * t.desc.mips));
+            match ops.load {
+                Load::Keep => {}
+                Load::Clear(value) => {
+                    let mut flags = D3D12_CLEAR_FLAG_DEPTH;
+                    if t.formats.planes > 1 {
+                        flags |= D3D12_CLEAR_FLAG_STENCIL
+                    }
+                    let list: &ID3D12GraphicsCommandList = list;
+                    // SAFETY: As above. `windows` never passes a null pointer here, and the
+                    // debug layer takes any other for a clear of a part.
+                    unsafe {
+                        let clear = Interface::vtable(list).ClearDepthStencilView;
+                        clear(list.as_raw(), at, flags, value, 0, 0, std::ptr::null())
+                    }
+                }
+                Load::Undefined => {
+                    for (resource, index) in planes.clone() {
+                        discard(list, &resource.0, index)
+                    }
+                }
+            }
+            if ops.store == Store::Discard && !ops.read_only {
+                self.discarded.extend(planes)
+            }
+            depth = Some(at)
+        }
+        let first = (!colors.is_empty()).then_some(colors.as_ptr());
+        let depth = depth.as_ref().map(|d| d as *const _);
+        // SAFETY: The list copies the descriptors.
+        unsafe { list.OMSetRenderTargets(colors.len() as u32, first, false, depth) }
+        Ok(())
+    }
+    fn unbind(&self) {
+        let list = self.c.list();
+        self.samples(false);
+        for (from, to) in &self.resolved {
+            let (a, b) = (&from.resource.0, &to.resource.0);
+            // SAFETY: `samples` brought the source into its state, a barrier
+            // before the pass the target. Both outlive the submission.
+            unsafe { list.ResolveSubresource(b, to.index, a, from.index, from.format) }
+        }
+        self.samples(true);
+        for (resource, index) in &self.discarded {
+            discard(list, &resource.0, *index)
+        }
+    }
+    fn samples(&self, resolved: bool) {
+        let (mut old, mut new) = (OldBatch::default(), Batch::default());
+        let drawn = states(Access::COLOR);
+        let read = D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
+        let (before, after) = if resolved {
+            (read, drawn)
+        } else {
+            (drawn, read)
+        };
+        for (from, _) in &self.resolved {
+            old.change(&from.resource.0, from.index, before, after);
+            new.samples(&from.resource.0, from.part, resolved)
+        }
+        match &self.c.lent.list.as_ref().unwrap().modern {
+            Some(l) => new.record(&l.0),
+            None => old.record(self.c.list()),
+        }
     }
     fn viewport_of(&self, r: Rect) {
         let v = D3D12_VIEWPORT {
@@ -1244,9 +1370,11 @@ impl<'r> taktvale_gpu::Raster for Raster<'r> {
         self.indirect(1, args, offset, count)
     }
     fn end(mut self) -> Commands<'r> {
-        if self.open {
+        if self.open && self.c.d().tiers.render_passes {
             // SAFETY: The pass was begun on this list.
             unsafe { self.c.list().EndRenderPass() }
+        } else if self.open {
+            self.unbind()
         }
         self.c.stop(self.started);
         self.c

@@ -42,15 +42,13 @@ impl Shaders {
 mod compiled {
     use super::*;
     use std::path::Path;
-    use taktvale_shaders::{Compiler, Form, Source};
+    use taktvale_shaders::{Form, Source};
 
     const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
     impl Shaders {
         pub fn compiled(form: Form) -> Self {
-            let dxc = std::env::var_os("TAKTVALE_SHADERS_DXC")
-                .expect("TAKTVALE_SHADERS_DXC names dxc.exe");
-            let compiler = Compiler::beside(Path::new(&dxc)).unwrap();
+            let compiler = taktvale_shaders::find().unwrap();
             Self::new(Box::new(move |entry, stage| {
                 let here = Path::new(HERE);
                 // Vulkan takes one block of inline data for each file.

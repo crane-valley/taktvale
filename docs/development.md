@@ -166,9 +166,11 @@ cargo test --locked --manifest-path client/Cargo.toml
 
 On Windows x64, `--workspace` adds the picture of the [smallest game](../client/first) on the software adapter to the last command.
 
-Every backend also passes one [shared test](../tools/conformance/src/lib.rs) that compares bytes and pixels. It needs a device with its debug or validation layer, and a desktop for the cases in a window. CI does not run it. Run it on Windows x64 when you change the contract, a backend or the shader tool.
+Every backend also passes one [shared test](../tools/conformance/src/lib.rs) that compares bytes and pixels. It needs a device with its debug or validation layer, and a desktop for the cases in a window. CI runs the Direct3D 12 test on the software adapter without the debug layer, on Windows Server 2025 and on the older runtime of Windows Server 2022. Run both backends on Windows x64 with a GPU when you change the contract, a backend or the shader tool.
 
-Set `TAKTVALE_SHADERS_DXC` to a `dxc.exe`. The Windows SDK compiler is enough for Direct3D 12. Vulkan and `tools/shaders` need one that also writes SPIR-V, such as the one in the Vulkan SDK. A game build uses the compiler of the newest installed Windows SDK without the variable.
+Set `TAKTVALE_SHADERS_DXC` to a `dxc.exe`. Vulkan and `tools/shaders` need one that also writes SPIR-V, such as the one in the Vulkan SDK. Without the variable, a game build and the Direct3D 12 test use the compiler of the newest installed Windows SDK.
+
+The Direct3D 12 test plays every case four times: with what the device offers, without enhanced barriers, without render passes, and without both and mixed heaps. Set `TAKTVALE_D3D12_ADAPTER` to `warp` for the software adapter. Set `TAKTVALE_D3D12_DEBUG` to `0` where the debug layer is not installed. The test then compares pictures and finds no misuse of the API.
 
 ```powershell
 $env:TAKTVALE_SHADERS_DXC = Join-Path $env:VULKAN_SDK 'Bin\dxc.exe'

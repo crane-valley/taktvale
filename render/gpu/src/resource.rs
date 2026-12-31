@@ -277,7 +277,8 @@ pub struct TargetDesc<'a> {
     pub name: &'a str,
     pub colors: &'a [ColorView],
     /// Where the samples of the colour of the same number are averaged at the
-    /// end of the pass. Empty, or one entry for each colour.
+    /// end of the pass. Empty, or one entry for each colour. A surface is only
+    /// drawn into and cannot be one.
     pub resolves: &'a [Option<ColorView>],
     pub depth: Option<DepthView>,
     pub inputs: &'a [Option<Texture>],
