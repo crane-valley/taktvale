@@ -176,9 +176,9 @@ impl Reports {
         });
         let d = &mut self.0[at];
         let first = d.last.replace(now).is_none();
-        let waits = d.waits & state.moved();
-        let rested = std::mem::replace(&mut d.waits, waits) != waits;
-        let state = state.without(waits);
+        let waited = d.waits;
+        let state = state.rested(&mut d.waits);
+        let rested = d.waits != waited;
         if !d.lost && (first || rested || state.buttons() != d.state.buttons()) {
             if d.pending.len() == 32 {
                 // Re-arm from the latest sample only. A stale neutral transition

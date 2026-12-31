@@ -184,6 +184,12 @@ impl State {
     pub fn neutral(self) -> bool {
         self.moved() == 0
     }
+    /// Without the parts in `waits`, one bit for each button and stick. A part
+    /// that is at rest leaves the mask, so start with all bits set.
+    pub fn rested(self, waits: &mut u32) -> Self {
+        *waits &= self.moved();
+        self.without(*waits)
+    }
     pub(super) fn moved(self) -> u32 {
         let part = |push: [f32; 2], bit| if push == [0.; 2] { 0 } else { bit };
         u32::from(self.held) | part(self.left, LEFT_STICK) | part(self.right, RIGHT_STICK)

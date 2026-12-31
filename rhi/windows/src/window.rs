@@ -277,10 +277,13 @@ pub fn run<T: Send>(
     let post = Post::new()?;
     let window = open(config, &post)?;
     thread::scope(|s| {
-        let game = s.spawn(|| {
-            let _over = Over(window.handle, &post);
-            game(&mut Shell::new(&post, config))
-        });
+        let over = Over(window.handle, &post);
+        let game = thread::Builder::new()
+            .name("game".into())
+            .spawn_scoped(s, || {
+                let _over = over;
+                game(&mut Shell::new(&post, config))
+            })?;
         let show = if config.activate {
             SW_SHOWNORMAL
         } else {
