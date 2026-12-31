@@ -149,7 +149,12 @@ fn around<'a>(
 ) -> Option<String> {
     let mut last: Option<&CString> = None;
     for (pass, name) in passes {
-        let [begun, done] = words[(pass % PLACES) as usize].map(|w| w == *pass);
+        let place = words[(pass % PLACES) as usize];
+        let [begun, done] = place.map(|w| w == *pass);
+        let reused = place.iter().any(|w| w.wrapping_sub(*pass) as i32 > 0);
+        if !done && reused {
+            continue;
+        }
         if !done {
             let last = last.map_or("no pass finished".into(), |l| {
                 format!("last finished pass {l:?}")
@@ -207,6 +212,19 @@ mod tests {
             assert_eq!(around(passes.iter(), &words).unwrap(), said)
         }
         assert_eq!(around([].iter(), &[]), None)
+    }
+
+    #[test]
+    fn a_pass_whose_place_a_later_one_took_is_not_the_one_that_stopped() {
+        let passes = [(1, c"sky"), (PLACES + 1, c"light")];
+        let passes = passes.map(|(pass, name)| (pass, name.to_owned()));
+        for (done, said) in [
+            (1, r#"last finished pass "sky", first unfinished "light""#),
+            (PLACES + 1, r#"every pass finished, last "light""#),
+        ] {
+            let words = [[0; 2], [PLACES + 1, done]];
+            assert_eq!(around(passes.iter(), &words).unwrap(), said)
+        }
     }
 
     #[test]
