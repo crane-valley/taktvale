@@ -657,6 +657,24 @@ fn a_restarted_host_can_reclaim_a_silent_relay_pair() -> io::Result<()> {
 }
 
 #[test]
+fn a_player_may_leave_with_unread_news() -> io::Result<()> {
+    let root = Scratch::new();
+    assert!(root.issue("race", "2", "private"));
+    let mut room = root.start("host", false, &[]);
+    let (mut left, one) = root.builder(1, &room);
+    let (mut right, mut two) = root.builder(2, &room);
+    drop(one);
+    assert!(left.finish());
+    wait_for(&mut two, 2)?;
+    let (_left, _one) = root.builder(1, &room);
+    thread::sleep(Duration::from_millis(500));
+    drop(two);
+    assert!(right.finish());
+    assert_eq!(room.host.stop()["transport_errors"], 0);
+    Ok(())
+}
+
+#[test]
 fn race_timber_is_reserved_even_after_an_odd_harvest() -> io::Result<()> {
     let root = Scratch::new();
     assert!(root.issue("race", "2", "private"));
