@@ -84,7 +84,8 @@ make several names share an address. A missing match is an error.
 Feature `crash` of [`taktvale-windows`](../rhi/windows/src/crash.rs) writes
 a text report on the PC of the player, on Windows x64. It shows no dialog
 and sends nothing. The game decides where the files are and whether a player
-is asked to send one.
+is asked to send one. [ADR 0013](adr/0013-report-failures-as-text.md) has the
+reasons.
 
 ```toml
 [target.'cfg(windows)'.dependencies]
