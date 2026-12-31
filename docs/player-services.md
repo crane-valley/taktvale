@@ -52,6 +52,9 @@ device at feature level 11.0 or higher and [Shader Model 6.0](https://learn.micr
 Device creation alone does not establish shader support, so the
 [backend](../rhi/d3d12/src/platform.rs) asks for both. It takes the first
 adapter in the order of performance that has them and never falls back to WARP.
+Enhanced barriers, render passes and resource heaps of tier 2 are optional. The
+backend asks the runtime for each and [does without](../render/MAPPING.md)
+where one is missing.
 
 The [swap chain](../rhi/d3d12/src/screen.rs) uses flip discard and
 disables automatic DXGI Alt+Enter. With a compatible display configuration
@@ -90,8 +93,10 @@ twice. Presses within 50 ms of each other count as one pad, and the setting
 picks the input. For this reason the first press on the other pad can take
 50 ms longer. [Last-used pad](adr/0003-last-used-pad.md) gives the reasons.
 
-Leave sticks and buttons at rest after connecting a pad. A keyboard and pad
-can hold the same action. It ends when both release it.
+After connecting a pad or returning to the window, each button, trigger and
+stick counts only after it was at rest once. A worn stick or a finger on a
+trigger does not hold back the others. A keyboard and pad can hold the same
+action. It ends when both release it.
 
 Use the left stick to move and the right stick to orbit. With LT or L2
 active, the shoulder buttons zoom. Up, right, down and left on the D-pad
@@ -136,7 +141,9 @@ settings file belong to the game, see [player settings](adr/0004-player-settings
 | Key and pad bindings | [`Bindings`](../shell/src/bind.rs) for `Key` or `Button`, one table for each |
 | Names in the settings file | `name` and `named` of [`Key`](../shell/src/lib.rs) and [`Button`](../rhi/windows/src/player/pad.rs) |
 | Names in prompts | `Window::printed` for keys, `label` or `symbol` for buttons |
+| Size of the first window | `window::scaled` for `Config::size` |
 | Full screen | `Config::full` at the start, `Window::set_full` later |
+| Mouse pointer | `Window::show_pointer` |
 | Frame limit | `Client::frame`, or [`Beat`](../shell/src/beat.rs) with the wait of `Shell::next` |
 
 Every action has one input from the start, and binding an input that is in
@@ -164,10 +171,27 @@ Windows [answers](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf
 with a Latin letter on every layout, also on a Russian one. The game names
 Space, Tab, arrows and the numeric keypad itself.
 
+`IntlBackslash` lies between the left Shift and Z on European and Brazilian
+boards, `IntlRo` beside the right Shift on Brazilian and Japanese ones, and
+`IntlYen` before Backspace on Japanese ones. Players can bind them, but keep
+them out of the defaults. While both Shift keys are down, Windows tells
+nothing of the first one that goes up. Both count as held until the other
+one is up as well.
+
+`Config::size` is in pixels. `scaled([1280, 720])` gives 2560 by 1440 on a
+primary monitor with a scale of 200%, so that text stays readable. A window
+that does not fit on its monitor beside the taskbar opens smaller, with the
+same aspect. Take the size from `Event::Resized`. If the compatibility
+settings of the program override its DPI scaling, the window follows them.
+
 `set_full` covers the monitor that the window is on, without an exclusive
 mode or a change of the resolution. The new size arrives as `Event::Resized`.
 Going back restores the size, the place and a maximised window. Alt+Enter
 does nothing by itself. The game gets both keys and can call `set_full`.
+
+`show_pointer(false)` hides the mouse pointer over the picture, for example
+while the player uses a pad. It stays visible over the frame, in a menu and
+while the window is not active. The game decides when to show it again.
 
 `due` says when the next frame may start and `began` notes that it did.
 `None` means at once, before the first frame and without a limit.
@@ -192,8 +216,9 @@ of the system late, up to 15.6 ms.
 
 ## Menu languages
 
-An explicit choice wins. **System** uses an optional storefront hint,
-then the Windows user locale, then English. A launcher can supply
+An explicit choice wins. **System** uses an optional storefront hint, then
+the first display language of Windows that has a catalog, then the regional
+format, then English. A launcher can supply
 `TAKTVALE_STEAM_LANGUAGE` from [GetCurrentGameLanguage](https://partner.steamgames.com/doc/api/ISteamApps#GetCurrentGameLanguage).
 Only the exact [Steam API keys](https://partner.steamgames.com/doc/store/localization/languages)
 match that hint. Windows regional and script variants are resolved separately.

@@ -6,6 +6,16 @@ license = "Apache-2.0"
 publish = false
 
 [features]
+crash = [
+    "windows/Wdk_System_SystemServices",
+    "windows/Win32_Security",
+    "windows/Win32_Storage_FileSystem",
+    "windows/Win32_System_Diagnostics_Debug",
+    "windows/Win32_System_Kernel",
+    "windows/Win32_System_Memory",
+    "windows/Win32_System_ProcessStatus",
+    "windows/Win32_System_SystemInformation",
+]
 player = [
     "windows/Win32_Globalization",
     "windows/Win32_Graphics_Gdi",

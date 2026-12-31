@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use taktvale_localization::{Argument, LANGUAGES, compile, parse, rows};
+use taktvale_localization::{Argument, LANGUAGES, compile, compile_draft, parse, rows};
 
 macro_rules! table {
     ($path:literal) => {
@@ -250,4 +250,26 @@ fn main() {
 "#,
     );
     run("two-languages", &program);
+}
+
+#[test]
+fn an_unfinished_row_counts_as_english_does_around_translated_terms() {
+    let table = concat!(
+        "id\ten\tru\n",
+        "Wood\tWood\t\u{434}\u{435}\u{440}\u{435}\u{432}\u{43e}\n",
+        "Keys\t{item:msg}: {n, plural, one {# key} other {# keys}}\t\n",
+    );
+    let (mut program, missing) = compile_draft(&[("text", table)]).unwrap();
+    assert_eq!(missing, [("Keys".to_owned(), "ru")]);
+    program.push_str(
+        r#"
+fn main() {
+    let keys = |n| Message::Keys { item: &Message::Wood, n }.render("ru").into_owned();
+    let wood = Message::Wood.render("ru");
+    assert_ne!(wood, "Wood");
+    assert_eq!([keys(1), keys(21)], [format!("{wood}: 1 key"), format!("{wood}: 21 keys")]);
+}
+"#,
+    );
+    run("draft", &program);
 }

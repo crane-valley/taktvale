@@ -890,6 +890,7 @@ fn samples_are_resolved_at_the_end_of_the_pass() {
         d.create_texture(&many(Format::Rgba16Float)).unwrap(),
         d.create_texture(&color()).unwrap(),
     );
+    let window = d.create_surface(Format::Rgba16Float, [64; 2]).unwrap();
     let view = |texture| ColorView::Texture {
         texture,
         mip: 0,
@@ -905,6 +906,8 @@ fn samples_are_resolved_at_the_end_of_the_pass() {
     };
     assert!(message(make(&[view(soft), view(flat)], &[])).contains("x1, the target"));
     assert!(message(make(&[view(flat)], &[Some(view(flat))])).contains("does not resolve"));
+    let onto = [Some(ColorView::Surface(window))];
+    assert!(message(make(&[view(soft)], &onto)).contains("only drawn into"));
     let target = make(&[view(soft)], &[Some(view(flat))]).unwrap();
     let mut attempt = |after: Access| {
         play(&mut d, |mut c| {

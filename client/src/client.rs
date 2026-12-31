@@ -95,7 +95,7 @@ impl<'w> Client<'_, 'w> {
 }
 
 /// Opens the window and runs the game on a thread of its own. The window closes
-/// when the game returns.
+/// when the game returns. Save inside of the closure, as `window::run` says.
 pub fn run<T: Send>(
     config: &Config,
     game: impl for<'w> FnOnce(&mut Client<'_, 'w>) -> T + Send,

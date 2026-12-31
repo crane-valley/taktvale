@@ -1,13 +1,15 @@
 use super::{
     Shared,
     barrier::{Batch, OldBatch, Part, born, states},
-    device::{Direct3d12, PipelineEntry, Reading},
-    fault,
+    device::{Direct3d12, PipelineEntry, Reading, TargetEntry},
     format::formats,
+    marks::Passes,
     memory::{Core, Page, lock, write_rows},
     support::STREAMS,
 };
-use std::{collections::HashMap, mem::ManuallyDrop, ops::Range, sync::atomic::Ordering};
+use std::{
+    collections::HashMap, ffi::CString, mem::ManuallyDrop, ops::Range, sync::atomic::Ordering,
+};
 use taktvale_gpu::*;
 use windows::{
     Win32::{
@@ -16,6 +18,8 @@ use windows::{
     },
     core::Interface,
 };
+
+const PIX_EVENT_ANSI_VERSION: u32 = 1;
 
 pub struct List {
     allocator: Shared<ID3D12CommandAllocator>,
@@ -26,7 +30,7 @@ impl List {
     pub fn new(core: &Core) -> Result<Self> {
         core.count();
         core.count();
-        Self::make(core).map_err(|e| fault("command list", e))
+        Self::make(core).map_err(|e| core.fault("command list", e))
     }
     fn make(core: &Core) -> windows::core::Result<Self> {
         let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -60,7 +64,7 @@ impl List {
                         .0
                         .Reset(&self.allocator.0, None::<&ID3D12PipelineState>)
                 })
-                .map_err(|e| fault("command list", e))?;
+                .map_err(|e| d.core.fault("command list", e))?;
         }
         self.heaps(d);
         Ok(())
@@ -73,9 +77,9 @@ impl List {
                 .SetDescriptorHeaps(&[Some(d.views.heap.0.clone())])
         }
     }
-    fn close(&self) -> Result<()> {
+    fn close(&self, core: &Core) -> Result<()> {
         // SAFETY: The list is open and belongs to the caller.
-        unsafe { self.list.0.Close() }.map_err(|e| fault("command list", e))
+        unsafe { self.list.0.Close() }.map_err(|e| core.fault("command list", e))
     }
 }
 
@@ -98,7 +102,7 @@ struct Lent<'r> {
 impl Drop for Lent<'_> {
     fn drop(&mut self) {
         if let Some(l) = self.list.take() {
-            let _ = l.close();
+            let _ = l.close(&self.d.core);
             lock(&self.d.slots[self.slot].lists).push(l)
         }
     }
@@ -109,6 +113,7 @@ pub struct Commands<'r> {
     page: Option<Page>,
     fault: Option<Error>,
     spans: Vec<(u16, u32, u32)>,
+    passes: Passes,
     tracked: Tracked,
     surfaces: Vec<Surface>,
     reads: Vec<Readback>,
@@ -118,6 +123,7 @@ pub struct Finished {
     of: (DeviceId, u64),
     fault: Option<Error>,
     spans: Vec<(u16, u32, u32)>,
+    passes: Passes,
     tracked: Tracked,
     surfaces: Vec<Surface>,
     reads: Vec<Readback>,
@@ -136,6 +142,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
             page: None,
             fault: None,
             spans: vec![],
+            passes: vec![],
             tracked: Tracked::default(),
             surfaces: vec![],
             reads: vec![],
@@ -151,7 +158,7 @@ impl taktvale_gpu::Recording for Recording<'_> {
         }
         let mut wrong = finished.iter_mut().find_map(|f| f.fault.take());
         for f in &finished {
-            wrong = wrong.or(f.list.close().err())
+            wrong = wrong.or(f.list.close(&d.core).err())
         }
         if let Some(wrong) = wrong {
             lock(&d.slots[slot].lists).extend(finished.into_iter().map(|f| f.list));
@@ -209,8 +216,12 @@ impl taktvale_gpu::Recording for Recording<'_> {
                 .0
                 .ResolveQueryData(&s.stamps.0, kind, 0, count, &s.ticks.0, 0)
         }
-        head.close()?;
-        tail.close()?;
+        head.close(&d.core)?;
+        tail.close(&d.core)?;
+        if let Some(marks) = &d.core.marks {
+            let passes = finished.iter_mut().map(|f| std::mem::take(&mut f.passes));
+            marks.sent(passes.flatten().collect())
+        }
         let all: Vec<&List> = [&head]
             .into_iter()
             .chain(finished.iter().map(|f| &f.list))
@@ -224,13 +235,13 @@ impl taktvale_gpu::Recording for Recording<'_> {
         let mut presented = Ok(());
         for f in &finished {
             for &s in &f.surfaces {
-                let done = d.screens.get_mut(s)?.present();
+                let done = d.screens.get_mut(s)?.present(&d.core);
                 presented = presented.and(done)
             }
         }
         d.last += 1;
         // SAFETY: The fence belongs to this device. It also covers presenting.
-        unsafe { d.queue.0.Signal(&d.fence.0, d.last) }.map_err(|e| fault("submit", e))?;
+        unsafe { d.queue.0.Signal(&d.fence.0, d.last) }.map_err(|e| d.core.fault("submit", e))?;
         for f in &finished {
             for &r in &f.reads {
                 lock(&d.readings).get_mut(r)?.submission = Some(d.last)
@@ -266,14 +277,14 @@ impl<'r> Commands<'r> {
     /// that the last barrier gave it, see `layout` and `states`.
     pub fn native(
         &mut self,
-        _: &str,
+        name: &str,
         timer: Option<u16>,
         calls: impl FnOnce(&Direct3d12, &ID3D12GraphicsCommandList4) -> Result<()>,
     ) {
         if self.fault.is_some() {
             return;
         }
-        let started = self.start(timer);
+        let started = self.start(name, timer);
         let done = calls(self.d(), self.list());
         self.keep(done);
         self.lent.list.as_ref().unwrap().heaps(self.d());
@@ -302,7 +313,19 @@ impl<'r> Commands<'r> {
             at
         })
     }
-    fn start(&self, timer: Option<u16>) -> Option<(u16, u32)> {
+    fn start(&mut self, name: &str, timer: Option<u16>) -> Option<(u16, u32)> {
+        let name = CString::new(name).unwrap_or_default();
+        let text = name.as_bytes_with_nul();
+        let (at, size) = (text.as_ptr().cast(), text.len() as u32);
+        // SAFETY: The list copies the text.
+        unsafe {
+            self.list()
+                .BeginEvent(PIX_EVENT_ANSI_VERSION, Some(at), size)
+        }
+        if let Some(marks) = &self.d().core.marks {
+            let pass = marks.begin(self.list());
+            self.passes.push((pass, name))
+        }
         timer.and_then(|t| Some((t, self.stamp()?)))
     }
     fn stop(&mut self, started: Option<(u16, u32)>) {
@@ -311,6 +334,11 @@ impl<'r> Commands<'r> {
         {
             self.spans.push((timer, from, to))
         }
+        if let (Some(marks), Some(pass)) = (&self.d().core.marks, self.passes.last()) {
+            marks.end(self.list(), pass.0)
+        }
+        // SAFETY: `start` began the event.
+        unsafe { self.list().EndEvent() }
     }
 
     fn change(&mut self, barriers: &[Barrier]) -> Result<()> {
@@ -557,12 +585,12 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
         };
         self.keep(done)
     }
-    fn copies(self, _: &str, timer: Option<u16>) -> Copies<'r> {
-        let started = self.start(timer);
+    fn copies(mut self, name: &str, timer: Option<u16>) -> Copies<'r> {
+        let started = self.start(name, timer);
         Copies { c: self, started }
     }
-    fn raster(self, desc: &PassDesc) -> Raster<'r> {
-        let started = self.start(desc.timer);
+    fn raster(mut self, desc: &PassDesc) -> Raster<'r> {
+        let started = self.start(desc.name, desc.timer);
         let mut r = Raster {
             c: self,
             started,
@@ -575,13 +603,15 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             view: Rect::of([0; 2]),
             cut: RECT::default(),
             _resolves: Vec::with_capacity(desc.colors.len()),
+            resolved: vec![],
+            discarded: vec![],
         };
         let begun = r.begin(desc).map_err(|e| e.at(desc.name));
         r.c.keep(begun);
         r
     }
-    fn compute(self, _: &str, timer: Option<u16>) -> Compute<'r> {
-        let started = self.start(timer);
+    fn compute(mut self, name: &str, timer: Option<u16>) -> Compute<'r> {
+        let started = self.start(name, timer);
         Compute {
             c: self,
             started,
@@ -593,7 +623,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
         if screen.acquired.swap(true, Ordering::Relaxed) {
             return Err(Error::invalid("a surface is acquired once per submission"));
         }
-        let answer = screen.answer()?;
+        let answer = screen.answer(&self.d().core)?;
         if answer != Acquired::Ready {
             return Ok(answer);
         }
@@ -626,6 +656,7 @@ impl<'r> taktvale_gpu::Commands for Commands<'r> {
             list: self.lent.list.take().unwrap(),
             fault: self.fault.take(),
             spans: std::mem::take(&mut self.spans),
+            passes: std::mem::take(&mut self.passes),
             tracked: std::mem::take(&mut self.tracked),
             surfaces: std::mem::take(&mut self.surfaces),
             reads: std::mem::take(&mut self.reads),
@@ -850,6 +881,60 @@ pub struct Raster<'r> {
     cut: RECT,
     // The runtime reads them again when the pass ends, so they never move.
     _resolves: Vec<D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS>,
+    resolved: Vec<(Image<'r>, Image<'r>)>,
+    discarded: Vec<(&'r Shared<ID3D12Resource>, u32)>,
+}
+
+struct Image<'r> {
+    resource: &'r Shared<ID3D12Resource>,
+    format: DXGI_FORMAT,
+    place: Option<u32>,
+    part: Part,
+    index: u32,
+}
+fn image(d: &Direct3d12, view: ColorView) -> Result<Image<'_>> {
+    Ok(match view {
+        ColorView::Surface(s) => {
+            let s = d.screens.get(s)?;
+            Image {
+                resource: &s.images[s.at],
+                format: formats(s.info.format).unwrap().target,
+                place: Some(s.places[s.at]),
+                part: Part {
+                    mips: (0, 1),
+                    layers: (0, 1),
+                },
+                index: 0,
+            }
+        }
+        ColorView::Texture {
+            texture,
+            mip,
+            layer,
+        } => {
+            let t = d.textures.get(texture)?;
+            Image {
+                resource: &t.resource,
+                format: t.formats.target,
+                place: None,
+                part: Part {
+                    mips: (mip, 1),
+                    layers: (layer, 1),
+                },
+                index: mip + layer * t.desc.mips,
+            }
+        }
+    })
+}
+fn discard(list: &ID3D12GraphicsCommandList4, resource: &ID3D12Resource, index: u32) {
+    let region = D3D12_DISCARD_REGION {
+        FirstSubresource: index,
+        NumSubresources: 1,
+        ..Default::default()
+    };
+    // SAFETY: The resource is an attachment that the pass may write, so it is in
+    // the state that this needs.
+    unsafe { list.DiscardResource(resource, Some(&region)) }
 }
 
 fn rect(r: Rect) -> RECT {
@@ -912,27 +997,25 @@ impl Raster<'_> {
                 "the surface has newer images than its target",
             ));
         }
+        if d.tiers.render_passes {
+            self.begin_pass(target, desc)?
+        } else {
+            self.bind(target, desc)?
+        }
+        self.open = true;
+        let whole = Rect::of(target.size);
+        self.area = rect(desc.area.unwrap_or(whole));
+        (self.view, self.cut) = (whole, self.area);
+        self.viewport_of(whole);
+        self.cut(self.area);
+        Ok(())
+    }
+    fn begin_pass(&mut self, target: &TargetEntry, desc: &PassDesc) -> Result<()> {
+        let d = self.c.d();
         let mut colors = vec![];
         for (entry, ops) in target.colors.iter().zip(desc.colors) {
-            let (place, format, source) = match entry.view {
-                ColorView::Surface(s) => {
-                    let s = d.screens.get(s)?;
-                    (s.places[s.at], s.info.format, (&s.images[s.at], 0))
-                }
-                ColorView::Texture {
-                    texture,
-                    mip,
-                    layer,
-                } => {
-                    let t = d.textures.get(texture)?;
-                    (
-                        entry.place,
-                        t.desc.format,
-                        (&t.resource, mip + layer * t.desc.mips),
-                    )
-                }
-            };
-            let format = formats(format).unwrap().target;
+            let source = image(d, entry.view)?;
+            let format = source.format;
             let clear = |c| D3D12_CLEAR_VALUE {
                 Format: format,
                 Anonymous: D3D12_CLEAR_VALUE_0 { Color: c },
@@ -950,23 +1033,10 @@ impl Raster<'_> {
             };
             let mut end = ending(ops.store);
             if let Some(resolve) = entry.resolve {
-                let (to, index) = match resolve {
-                    ColorView::Surface(s) => {
-                        let s = d.screens.get(s)?;
-                        (&s.images[s.at], 0)
-                    }
-                    ColorView::Texture {
-                        texture,
-                        mip,
-                        layer,
-                    } => {
-                        let t = d.textures.get(texture)?;
-                        (&t.resource, mip + layer * t.desc.mips)
-                    }
-                };
+                let to = image(d, resolve)?;
                 let part = D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS {
-                    SrcSubresource: source.1,
-                    DstSubresource: index,
+                    SrcSubresource: source.index,
+                    DstSubresource: to.index,
                     SrcRect: rect(Rect::of(target.size)),
                     ..Default::default()
                 };
@@ -974,10 +1044,12 @@ impl Raster<'_> {
                 let resolve = D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS {
                     // SAFETY: Borrowed pointers. Both textures outlive the submission.
                     pSrcResource: unsafe {
-                        std::mem::transmute_copy::<_, ManuallyDrop<_>>(&source.0.0)
+                        std::mem::transmute_copy::<_, ManuallyDrop<_>>(&source.resource.0)
                     },
                     // SAFETY: As above.
-                    pDstResource: unsafe { std::mem::transmute_copy::<_, ManuallyDrop<_>>(&to.0) },
+                    pDstResource: unsafe {
+                        std::mem::transmute_copy::<_, ManuallyDrop<_>>(&to.resource.0)
+                    },
                     SubresourceCount: 1,
                     pSubresourceParameters: self
                         ._resolves
@@ -991,7 +1063,7 @@ impl Raster<'_> {
                 self._resolves.push(part)
             }
             colors.push(D3D12_RENDER_PASS_RENDER_TARGET_DESC {
-                cpuDescriptor: d.colors.cpu(place),
+                cpuDescriptor: d.colors.cpu(source.place.unwrap_or(entry.place)),
                 BeginningAccess: begin,
                 EndingAccess: end,
             })
@@ -1041,8 +1113,6 @@ impl Raster<'_> {
                 StencilEndingAccess: stencil_end,
             })
         }
-        let whole = Rect::of(target.size);
-        self.area = rect(desc.area.unwrap_or(whole));
         let list = self.c.list();
         // SAFETY: The descriptions outlive the call. What the runtime reads at
         // the end of the pass is kept in `_resolves`.
@@ -1051,11 +1121,96 @@ impl Raster<'_> {
             let colors = (!colors.is_empty()).then_some(&colors[..]);
             list.BeginRenderPass(colors, depth, flags)
         }
-        self.open = true;
-        (self.view, self.cut) = (whole, self.area);
-        self.viewport_of(whole);
-        self.cut(self.area);
         Ok(())
+    }
+    fn bind(&mut self, target: &TargetEntry, desc: &PassDesc) -> Result<()> {
+        let (d, list) = (self.c.d(), self.c.list());
+        let (mut colors, mut depth) = (vec![], None);
+        for (entry, ops) in target.colors.iter().zip(desc.colors) {
+            let from = image(d, entry.view)?;
+            let at = d.colors.cpu(from.place.unwrap_or(entry.place));
+            match ops.load {
+                Load::Keep => {}
+                // SAFETY: The barrier before the pass made it a render target.
+                Load::Clear(c) => unsafe { list.ClearRenderTargetView(at, &c, None) },
+                Load::Undefined => discard(list, &from.resource.0, from.index),
+            }
+            if ops.store == Store::Discard {
+                self.discarded.push((from.resource, from.index))
+            }
+            if let Some(to) = entry.resolve {
+                self.resolved.push((from, image(d, to)?))
+            }
+            colors.push(at)
+        }
+        if let (Some((view, at)), Some(ops)) = (&target.depth, desc.depth) {
+            let t = d.textures.get(view.texture)?;
+            let at = d.depths.cpu(at + u32::from(ops.read_only));
+            let layers = (0..t.formats.planes).map(|plane| view.layer + plane * t.desc.layers);
+            let planes = layers.map(|layer| (&t.resource, layer * t.desc.mips));
+            match ops.load {
+                Load::Keep => {}
+                Load::Clear(value) => {
+                    let mut flags = D3D12_CLEAR_FLAG_DEPTH;
+                    if t.formats.planes > 1 {
+                        flags |= D3D12_CLEAR_FLAG_STENCIL
+                    }
+                    let list: &ID3D12GraphicsCommandList = list;
+                    // SAFETY: As above. `windows` never passes a null pointer here, and the
+                    // debug layer takes any other for a clear of a part.
+                    unsafe {
+                        let clear = Interface::vtable(list).ClearDepthStencilView;
+                        clear(list.as_raw(), at, flags, value, 0, 0, std::ptr::null())
+                    }
+                }
+                Load::Undefined => {
+                    for (resource, index) in planes.clone() {
+                        discard(list, &resource.0, index)
+                    }
+                }
+            }
+            if ops.store == Store::Discard && !ops.read_only {
+                self.discarded.extend(planes)
+            }
+            depth = Some(at)
+        }
+        let first = (!colors.is_empty()).then_some(colors.as_ptr());
+        let depth = depth.as_ref().map(|d| d as *const _);
+        // SAFETY: The list copies the descriptors.
+        unsafe { list.OMSetRenderTargets(colors.len() as u32, first, false, depth) }
+        Ok(())
+    }
+    fn unbind(&self) {
+        let list = self.c.list();
+        self.samples(false);
+        for (from, to) in &self.resolved {
+            let (a, b) = (&from.resource.0, &to.resource.0);
+            // SAFETY: `samples` brought the source into its state, a barrier
+            // before the pass the target. Both outlive the submission.
+            unsafe { list.ResolveSubresource(b, to.index, a, from.index, from.format) }
+        }
+        self.samples(true);
+        for (resource, index) in &self.discarded {
+            discard(list, &resource.0, *index)
+        }
+    }
+    fn samples(&self, resolved: bool) {
+        let (mut old, mut new) = (OldBatch::default(), Batch::default());
+        let drawn = states(Access::COLOR);
+        let read = D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
+        let (before, after) = if resolved {
+            (read, drawn)
+        } else {
+            (drawn, read)
+        };
+        for (from, _) in &self.resolved {
+            old.change(&from.resource.0, from.index, before, after);
+            new.samples(&from.resource.0, from.part, resolved)
+        }
+        match &self.c.lent.list.as_ref().unwrap().modern {
+            Some(l) => new.record(&l.0),
+            None => old.record(self.c.list()),
+        }
     }
     fn viewport_of(&self, r: Rect) {
         let v = D3D12_VIEWPORT {
@@ -1244,9 +1399,11 @@ impl<'r> taktvale_gpu::Raster for Raster<'r> {
         self.indirect(1, args, offset, count)
     }
     fn end(mut self) -> Commands<'r> {
-        if self.open {
+        if self.open && self.c.d().tiers.render_passes {
             // SAFETY: The pass was begun on this list.
             unsafe { self.c.list().EndRenderPass() }
+        } else if self.open {
+            self.unbind()
         }
         self.c.stop(self.started);
         self.c

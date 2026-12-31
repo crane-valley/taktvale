@@ -18,7 +18,7 @@ use taktvale_client::{
     shell::{Button, input::Input},
     windows::{
         player::Activity,
-        window::{Config, Window},
+        window::{Config, Window, scaled},
     },
 };
 
@@ -59,10 +59,14 @@ pub trait Game: Send {
     }
 }
 
-pub fn run<G: Game>(mut g: G, smoke: bool) -> Result<G> {
+pub fn run<G: Game, T: Send>(
+    mut g: G,
+    smoke: bool,
+    leave: impl FnOnce(G) -> Result<T> + Send,
+) -> Result<T> {
     let config = Config {
         title: G::TITLE.into(),
-        size: [1280, 720],
+        size: scaled([1280, 720]),
         full: g.desk().menu.borderless(),
         activate: !smoke,
         assets: PathBuf::new(),
@@ -77,12 +81,13 @@ pub fn run<G: Game>(mut g: G, smoke: bool) -> Result<G> {
         } else {
             play(client, &mut screen, &mut g)?
         }
+        let left = leave(g)?;
         if let Some(open) = screen.get() {
             let count = open.device.messages()?;
             ensure!(count == 0, "D3D12 reported {count} warnings")
         }
         drop(screen);
-        Ok(g)
+        Ok(left)
     })?
 }
 
@@ -133,6 +138,7 @@ fn play(client: &mut Client, screen: &mut Shown, g: &mut impl Game) -> Result<()
         client.pads = g.desk().menu.pads();
         let frame = client.frame(wait, fps.map(|cap| cap * turns(cap)));
         since = since.saturating_add(1);
+        hand.blind = screen.get().is_none();
         let activity = hand.turn(g, &frame)?;
         if hand.leave || frame.input.stop {
             return Ok(());
@@ -199,6 +205,7 @@ fn zoom(camera: &mut Camera, by: f32) {
 struct Hand {
     last: Input,
     stale: bool,
+    blind: bool,
     leave: bool,
 }
 
@@ -222,7 +229,7 @@ impl Hand {
         let activity = desk
             .menu
             .activity(input.active, !input.hidden, desk.look.fps);
-        let runs = activity.simulate && (!desk.paused || g.busy());
+        let runs = !self.blind && activity.simulate && (!desk.paused || g.busy());
         let before = g.marker();
         if runs || g.connected() || g.busy() {
             g.update(if runs { frame.step } else { Duration::ZERO })?

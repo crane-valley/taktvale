@@ -1,5 +1,5 @@
 use super::{
-    Shared, fault,
+    Shared,
     format::formats,
     memory::{Chunk, Core, lock, write_rows},
     record::{footprint, subresource},
@@ -82,7 +82,7 @@ impl Loader {
     fn close(&mut self) -> Result<()> {
         if let Some(s) = self.sheets.back_mut().filter(|s| s.open) {
             // SAFETY: Only this loader records into the list.
-            unsafe { s.list.0.Close() }.map_err(|e| fault("loader", e))?;
+            unsafe { s.list.0.Close() }.map_err(|e| self.core.fault("loader", e))?;
             s.value = self.core.signal_copies(&s.list.0)?;
             s.open = false;
             self.batch.value = s.value
@@ -119,7 +119,7 @@ impl Loader {
                         .and_then(|()| s.allocator.0.Reset())
                         .and_then(|()| s.list.0.Reset(&s.allocator.0, None::<&ID3D12PipelineState>))
                 }
-                .map_err(|e| fault("loader", e))?;
+                .map_err(|e| self.core.fault("loader", e))?;
                 s.chunk.reset();
                 s.open = true;
                 s
@@ -133,10 +133,10 @@ impl Loader {
                     let device = &self.core.device.0;
                     let allocator: ID3D12CommandAllocator = device
                         .CreateCommandAllocator(kind)
-                        .map_err(|e| fault("loader", e))?;
+                        .map_err(|e| self.core.fault("loader", e))?;
                     let none = None::<&ID3D12PipelineState>;
                     let list = device.CreateCommandList(0, kind, &allocator, none);
-                    (allocator, list.map_err(|e| fault("loader", e))?)
+                    (allocator, list.map_err(|e| self.core.fault("loader", e))?)
                 };
                 Sheet {
                     chunk: Chunk::new(&self.core, CHUNK)?,
