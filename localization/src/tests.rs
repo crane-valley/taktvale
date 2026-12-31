@@ -664,7 +664,7 @@ fn remarks_name_slips_and_leave_sound_text_alone() {
             "{n, plural, other {#\u{a0}%}}",
         ),
         ("fr", "50 %", "50\u{202f}%"),
-        ("fr", "50  %", "50% "),
+        ("fr", "50  %", "50% {@br} % off"),
         ("fr", "Course : {n}", "Course\u{202f}: {n}"),
         ("fr", "« Oui\u{a0}»", "«\u{a0}Oui\u{a0}»"),
         ("ru", "HUDпанель", "HUD-панель {item:msg}"),

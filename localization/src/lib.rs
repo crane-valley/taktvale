@@ -26,5 +26,10 @@ include!("ordinal.rs");
 #[cfg(feature = "layout")]
 pub mod layout;
 
+#[cfg(any(feature = "compiler", feature = "layout"))]
+fn hidden(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200b}' | '\u{2060}')
+}
+
 #[cfg(all(test, feature = "compiler"))]
 mod tests;

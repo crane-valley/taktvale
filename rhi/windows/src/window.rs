@@ -141,6 +141,7 @@ struct Post {
     over: OwnedHandle,
     full: full::Full,
     bare: AtomicBool,
+    menu: AtomicBool,
 }
 impl Post {
     fn new() -> io::Result<Self> {
@@ -154,6 +155,7 @@ impl Post {
             over: event(true)?,
             full: Default::default(),
             bare: AtomicBool::new(false),
+            menu: AtomicBool::new(false),
         })
     }
     fn queue(&self) -> MutexGuard<'_, VecDeque<Event<Window<'static>>>> {
@@ -447,7 +449,13 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
             send(Event::Pointer(Pointer::Button { button, down }))
         };
         let full = post.is_some_and(|p| p.full.on());
-        let bare = post.is_some_and(|p| p.bare.load(Relaxed));
+        let bare = post.is_some_and(|p| p.bare.load(Relaxed) && !p.menu.load(Relaxed));
+        let menu = |open| {
+            if let Some(post) = post {
+                post.menu.store(open, Relaxed)
+            }
+            send(Event::Active(!open && GetActiveWindow() == window))
+        };
         let notches = (a.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32;
         match message {
             WM_SIZE => {
@@ -459,8 +467,8 @@ unsafe extern "system" fn hear(window: HWND, message: u32, a: WPARAM, b: LPARAM)
                 send(Event::Active(a.0 & 0xffff != WA_INACTIVE as usize));
                 return DefWindowProcW(window, message, a, b);
             }
-            WM_ENTERMENULOOP | WM_ENTERSIZEMOVE => send(Event::Active(false)),
-            WM_EXITMENULOOP | WM_EXITSIZEMOVE => send(Event::Active(GetActiveWindow() == window)),
+            WM_ENTERMENULOOP | WM_ENTERSIZEMOVE => menu(true),
+            WM_EXITMENULOOP | WM_EXITSIZEMOVE => menu(false),
             // Of two held Shift keys Windows only tells when the last one goes up.
             WM_KEYUP | WM_SYSKEYUP if a.0 == VK_SHIFT.0 as usize => {
                 for key in [Key::ShiftLeft, Key::ShiftRight] {
@@ -1026,7 +1034,11 @@ mod tests {
         unsafe { SendMessageW(raw, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0)) };
         assert!(hides(HTCLIENT));
         assert!(!hides(HTCAPTION));
-        assert!(hides(HTCLIENT));
+        for (message, hidden) in [(WM_ENTERMENULOOP, false), (WM_EXITMENULOOP, true)] {
+            // SAFETY: The window belongs to this thread.
+            unsafe { SendMessageW(raw, message, WPARAM(0), LPARAM(0)) };
+            assert_eq!(hides(HTCLIENT), hidden)
+        }
         window.show_pointer(true);
         state(window);
         assert!(!hides(HTCLIENT))
