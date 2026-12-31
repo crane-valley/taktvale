@@ -8,6 +8,11 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use taktvale_host::{
+    journal::hex,
+    session::{PROTOCOL, identity},
+};
+use taktvale_settlement::Camp;
 
 const ENTRY: &str = "taktvale-online";
 const START: &str = "@echo off\r\nsetlocal\r\npushd \"%~dp0\" || exit /b 1\r\n.\\taktvale-online.exe lobby\r\nset RESULT=%ERRORLEVEL%\r\npopd\r\npause\r\nexit /b %RESULT%\r\n";
@@ -16,9 +21,9 @@ fn capabilities(dir: &Path) -> Result<Value> {
     let report: Value = serde_json::from_slice(&run(client(dir, ENTRY).arg("info"))?)?;
     ensure!(
         report["event"] == "capabilities"
-            && report["wire"] == 1
+            && report["protocol"] == PROTOCOL
+            && report["sessions"]["alder"] == hex(&identity::<Camp>())
             && report["room_versions"] == json!([1, 2])
-            && report["observations"] == "TVR1"
             && report["games"] == json!(["emberford", "alder", "race"])
             && report["routes"] == json!(["direct", "relay"])
             && report["source"].as_str().is_some_and(|s| s.len() == 64),

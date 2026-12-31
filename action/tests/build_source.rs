@@ -98,7 +98,10 @@ fn the_rules_digest_of_a_game_covers_every_file_of_its_rules() {
         let mut compiled = compiled(&repo, "rules", &args, &rule);
         assert!(compiled.contains(&format!("{own}/src/lib.rs")));
         let host = format!("{own}/src/host");
-        compiled.retain(|name| !name.starts_with("action/host/") && !name.starts_with(&host));
+        let folders = ["action/host/", &format!("{host}/")];
+        compiled.retain(|name| {
+            *name != format!("{host}.rs") && !folders.iter().any(|folder| name.starts_with(folder))
+        });
         assert_eq!(compiled.difference(&listed).next(), None, "{game}");
     }
 }

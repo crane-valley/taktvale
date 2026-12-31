@@ -429,7 +429,7 @@ impl<W: Hosted> Session<W> {
             written: 0,
             stamped: None,
             proven: false,
-            seats: self.seats,
+            seats: 0,
             ended: false,
             confirmed: false,
             heard: now,
