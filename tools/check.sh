@@ -28,9 +28,11 @@ case ${1:-} in
     artifacts "$@"
     ;;
   accept|test-worker|demo)
+    bash "$project/tools/phase1.sh" host
     set -- check "$1" "${2:?Specify the worker path}"
     ;;
   replay)
+    bash "$project/tools/phase1.sh" host
     set -- check replay "${2:?Specify the worker path}" "${3:?Specify the log path}" "${@:4}"
     ;;
   locks)
@@ -47,19 +49,21 @@ case ${1:-} in
   probes|contact|movement|room|combat|all|fast)
     BAZEL_JOBS=${TAKTVALE_BAZEL_JOBS:-$BAZEL_JOBS}
     [[ $BAZEL_JOBS =~ ^[1-9][0-9]*$ ]] || { echo 'Expected a positive TAKTVALE_BAZEL_JOBS.' >&2; exit 2; }
+    phase=(check)
     if [[ $1 == fast ]]; then
       (( $# <= 2 )) || { echo 'Usage: bash tools/check.sh fast [BUNDLE]' >&2; exit 2; }
       if (( $# == 1 )); then
-        bash "$project/tools/phase1.sh" bundle
+        phase=(bundle --locked)
         bundle="$home/downloads/$RATTLE_ASSET"
       else
         [[ -f $2 ]] || { echo "Expected a regular bundle file: $2" >&2; exit 2; }
         bundle=$(realpath -e -- "$2")
       fi
     fi
+    mkdir -p "$home"
     exec 9>"$home/run.lock"
     flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
-    bash "$project/tools/phase1.sh" check
+    bash "$project/tools/phase1.sh" "${phase[@]}"
     if [[ $1 == fast ]]; then
       set -- check fast "$project" "$rattle" "$BAZEL_JOBS" --checked-bundle "$bundle"
     else

@@ -21,12 +21,8 @@ download() {
 
 prepare() {
   local bare=${1:?Specify the Rattle bare repository path}
-  [[ $(uname -sm) == 'Linux x86_64' ]] && grep -qw avx2 /proc/cpuinfo || {
-    echo 'Expected x86-64 Linux with AVX2.' >&2
-    return 1
-  }
-  for tool in gcc make git curl tar; do command -v "$tool"; done
-  git --git-dir="$bare" cat-file -e "$RATTLE_REV^{commit}"
+  for tool in make git curl tar; do command -v "$tool"; done
+  git --git-dir="$bare" show "$RATTLE_REV:rattle/bootstrap/check-host.sh" | bash
   if [[ ! -d "$src" ]]; then
     local temp
     temp=$(mktemp -d "$home/source.XXXXXXXX")
@@ -46,7 +42,17 @@ prepare() {
   rustup toolchain install --no-self-update "$NIGHTLY" --profile minimal --component clippy,rustfmt --target x86_64-unknown-linux-musl
 }
 
+check_host() {
+  local probe="$src/rattle/bootstrap/check-host.sh"
+  if [[ ! -f $probe ]]; then
+    echo "Missing Rattle host probe for $RATTLE_REV. Run bash tools/phase1.sh prepare <bare-repo>." >&2
+    return 1
+  fi
+  bash "$probe"
+}
+
 check() {
+  check_host
   cd "$src/antt"
   local compiler
   compiler=$(rustc -Vv)
@@ -74,6 +80,7 @@ smoke() {
   bazel test --jobs="$BAZEL_JOBS" //tests/runner/stack:stack_test 9>&-
 }
 
+if [[ ${1:-} == host ]]; then check_host; exit; fi
 if [[ ${1:-} == status ]]; then
   cat "$logs/status"
   tail -n 8 "$logs/latest.log"
@@ -86,7 +93,10 @@ fi
 mkdir -p "$logs"
 if [[ ${1:-} == check ]]; then check; exit; fi
 if [[ ${1:-} == probes ]]; then exec bash "$project/tools/check.sh" probes; fi
-exec 9>"$home/run.lock"
+# Reopening the lock when fast already holds it would conflict with the parent.
+if [[ ${1:-} != bundle || ${2:-} != --locked || ! /dev/fd/9 -ef "$home/run.lock" ]]; then
+  exec 9>"$home/run.lock"
+fi
 flock -n 9 || { echo 'Another setup or build is running.' >&2; exit 75; }
 case ${1:-} in
   prepare) prepare "${2:-}"; check ;;
@@ -111,5 +121,5 @@ case ${1:-} in
     smoke
     echo 'Bootstrap and smoke checks passed' | tee "$logs/status"
     ;;
-  *) echo 'Usage: bash tools/phase1.sh prepare <bare-repo> | check | bundle | build | probes | status | shell' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/phase1.sh prepare <bare-repo> | host | check | bundle | build | probes | status | shell' >&2; exit 2 ;;
 esac

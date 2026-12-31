@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod comments;
+pub mod diagnostics;
 pub mod locks;
 
 use anyhow::{Context, Result, ensure};
