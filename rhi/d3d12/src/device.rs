@@ -45,6 +45,8 @@ pub enum Runtime {
     Newest,
     /// Resource states in place of enhanced barriers.
     States,
+    /// No render passes, but enhanced barriers.
+    Passless,
     /// As `States`, without render passes and with heaps of tier 1.
     Oldest,
 }

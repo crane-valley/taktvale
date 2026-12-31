@@ -73,7 +73,8 @@ fn stage(window: Window<'_>) -> Stage<'_, Direct3d12> {
 
 fn each(play: impl Fn(Runtime) -> Vec<String>) {
     let mut failed = vec![];
-    for runtime in [Runtime::Newest, Runtime::States, Runtime::Oldest] {
+    use Runtime::*;
+    for runtime in [Newest, States, Passless, Oldest] {
         let faults = play(runtime);
         failed.extend(faults.iter().map(|f| format!("{runtime:?}, {f}")))
     }

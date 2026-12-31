@@ -851,8 +851,10 @@ tools/conformance under the debug layer:
 One test for every backend: tools/conformance plays the same cases on a Device
 and compares bytes and pixels. rhi/d3d12/tests and rhi/vulkan/tests run it. A
 Metal backend has to pass it too. The test of Direct3D 12 plays them for each
-Runtime of its Config: Newest, States without enhanced barriers, and Oldest,
-which also leaves out render passes and mixed heaps.
+Runtime of its Config: Newest, States without enhanced barriers, Passless
+without render passes, and Oldest without both and without mixed heaps. A
+runtime from between the two questions, such as that of Windows 11 22H2, is
+probably like Passless.
 
 Vulkan on the same GPU and driver, Vulkan 1.4.357, by that test and by the
 same scene, with core and synchronization validation, the scene also with
@@ -973,8 +975,6 @@ backends or two PCs are compared with that setting written down.
   and one with heaps of tier 1. CI plays the cases on the software adapter of
   Windows Server 2022, which has neither of the first two. For the heaps the
   test only leaves tier 2 out on a device that has it.
-- D3D12: enhanced barriers without valid render passes. No Runtime of the test
-  is this pair.
 - Metal: that a depth attachment without writes can be sampled in its pass.
 - Metal: that instance_id is without its base after MSC.
 - Metal: imageblock sizes of families other than 2 and 3.

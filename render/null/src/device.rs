@@ -270,6 +270,9 @@ impl NullDevice {
         }
         for (view, source) in target.resolves.iter().zip(&formats) {
             let Some(view) = view else { continue };
+            if matches!(view, ColorView::Surface(_)) {
+                return Err(Error::invalid("a surface is only drawn into"));
+            }
             let format = self.check_attachment(target, *view, 1)?;
             if target.samples == 1 || format != *source {
                 return Err(Error::invalid(format!(
@@ -540,7 +543,7 @@ impl Device for NullDevice {
         )
         .map_err(place)?;
         let mut chains = vec![];
-        for view in desc.colors.iter().chain(desc.resolves.iter().flatten()) {
+        for view in desc.colors {
             if let ColorView::Surface(s) = view {
                 chains.push((*s, self.surfaces.get(*s).map_err(place)?.info.chain))
             }

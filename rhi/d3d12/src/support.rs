@@ -16,11 +16,11 @@ pub struct Tiers {
 }
 impl Tiers {
     pub fn within(self, runtime: Runtime) -> Self {
-        let oldest = runtime == Runtime::Oldest;
+        use Runtime::*;
         Self {
-            enhanced_barriers: self.enhanced_barriers && runtime == Runtime::Newest,
-            render_passes: self.render_passes && !oldest,
-            mixed_heaps: self.mixed_heaps && !oldest,
+            enhanced_barriers: self.enhanced_barriers && matches!(runtime, Newest | Passless),
+            render_passes: self.render_passes && matches!(runtime, Newest | States),
+            mixed_heaps: self.mixed_heaps && runtime != Oldest,
             ..self
         }
     }
@@ -280,6 +280,7 @@ mod tests {
         };
         assert_eq!(uses(true, Runtime::Newest), [true; 3]);
         assert_eq!(uses(true, Runtime::States), [false, true, true]);
+        assert_eq!(uses(true, Runtime::Passless), [true, false, true]);
         assert_eq!(uses(true, Runtime::Oldest), [false; 3]);
         assert_eq!(uses(false, Runtime::Newest), [false; 3])
     }
