@@ -364,8 +364,8 @@ fn cabin(m: &mut Mesh, p: V, variant: u32) {
 }
 
 pub struct Lots {
-    pub data: std::sync::Arc<Vec<u8>>,
-    lights: Vec<crate::lighting::Lamp>,
+    pub page: std::sync::Arc<Page>,
+    lights: Vec<Lamp>,
 }
 
 pub fn lots(c: &Camp) -> Lots {
@@ -389,7 +389,11 @@ pub fn lots(c: &Camp) -> Lots {
     }
     details::bunting(&mut m, c.buildings());
     Lots {
-        data: std::sync::Arc::new(m.data),
+        page: std::sync::Arc::new(Page {
+            radius: 200.,
+            data: m.data,
+            ..Page::default()
+        }),
         lights: m.lights,
     }
 }
@@ -430,10 +434,7 @@ fn gatherer(m: &mut Mesh, walker: &Walker, axe: bool) {
 }
 
 pub fn compose(g: &Village, mode: Mode, markers: bool) -> Mesh {
-    let mut m = Mesh {
-        retained: Some(g.props.data.clone()),
-        ..Mesh::default()
-    };
+    let mut m = Mesh::default();
     let time = g.seconds();
     mill::sails(&mut m, alder::hub(), time);
     for b in g.world.buildings() {

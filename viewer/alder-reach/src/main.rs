@@ -11,29 +11,13 @@ pub mod capture;
 pub mod director;
 #[cfg(any(test, alder_display))]
 pub mod game_text;
-#[path = "../../presentation/src/math.rs"]
-#[allow(dead_code, reason = "Shared camera code also supports traversal views")]
-pub mod math;
-use taktvale_action::space3;
-#[cfg(not(alder_display))]
-#[path = "../../presentation/src/mesh/mode.rs"]
-mod mode;
 #[cfg(alder_display)]
 mod online;
 #[cfg(not(alder_display))]
 #[path = "client/camp/places.rs"]
 mod places;
-#[cfg(alder_display)]
-mod player_services;
 mod project;
-#[path = "../../presentation/src/vector.rs"]
-mod vector;
-#[cfg(not(alder_display))]
-mod gpu {
-    pub use crate::mode::Mode;
-    pub const W: u32 = 1280;
-    pub const H: u32 = 720;
-}
+use taktvale_view::math;
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -46,7 +30,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     #[cfg(alder_display)]
-    return camp::run(lighting::configure(&args)?);
+    return {
+        let (look, command) = look::Look::parse(&args, project::USAGE)?;
+        camp::run(look, command)
+    };
     #[cfg(not(alder_display))]
     anyhow::bail!("The player requires Windows x64. {}", project::USAGE)
 }

@@ -1,12 +1,9 @@
-use super::{close, errors, read_pixels};
-use crate::{
-    director::Plan,
-    gpu::{H, Mode, W},
-    math::View,
-};
+use super::{H, W, close, errors, read_pixels};
+use crate::{director::Plan, math::View};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
+use taktvale_view::mesh::Mode;
 const MODES: [(&str, Mode); 3] = [
     ("colour", Mode::Colour),
     ("depth", Mode::Depth),

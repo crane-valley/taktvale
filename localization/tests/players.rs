@@ -9,19 +9,17 @@ use taktvale_localization::{Argument, LANGUAGES, compile, parse, rows};
 
 macro_rules! table {
     ($path:literal) => {
-        (
-            $path,
-            include_str!(concat!("../../viewer/alder-reach/src/", $path)),
-        )
+        ($path, include_str!(concat!("../../viewer/", $path)))
     };
 }
 
 #[test]
 fn a_game_adds_its_own_terms_to_the_shared_catalog() {
     let camp = compile(&[
-        table!("player_services/common.tsv"),
-        table!("client/camp/strings.tsv"),
-        table!("client/camp/dialogue.tsv"),
+        table!("player/src/words.tsv"),
+        table!("player/src/menu/phrases.tsv"),
+        table!("alder-reach/src/client/camp/strings.tsv"),
+        table!("alder-reach/src/client/camp/dialogue.tsv"),
     ])
     .unwrap();
 

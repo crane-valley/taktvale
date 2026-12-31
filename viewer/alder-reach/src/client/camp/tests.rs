@@ -1,11 +1,12 @@
 use super::*;
 use std::{env, fs, path::PathBuf};
+use taktvale_client::windows::player::Language;
 
 mod race;
 
 pub(crate) fn fresh() -> Result<Village> {
     let p = starting(&[])?;
-    Ok(Village::new(simulate(&p, 0)?, 0))
+    Ok(Village::new(simulate(&p, 0)?, 0, Look::default()))
 }
 fn choose(g: &mut Village, id: u32) -> Result<()> {
     for _ in 0..g.targets().len() {
@@ -21,7 +22,7 @@ fn choose(g: &mut Village, id: u32) -> Result<()> {
 fn keyboard_loop_records_gathering_crafting_construction_and_trade() -> Result<()> {
     let mut g = fresh()?;
     g.record = Some(starting(&[])?);
-    g.camera.azimuth = 0.;
+    g.desk.camera.azimuth = 0.;
     for (node, count) in [(100, 9), (101, 7), (102, 1)] {
         choose(&mut g, node)?;
         for _ in 0..count {
@@ -36,9 +37,9 @@ fn keyboard_loop_records_gathering_crafting_construction_and_trade() -> Result<(
     }
     g.button(Key::X)?;
     g.button(Key::V)?;
-    g.camera.azimuth = std::f32::consts::PI;
+    g.desk.camera.azimuth = std::f32::consts::PI;
     g.button(Key::G)?;
-    g.camera.azimuth = std::f32::consts::PI * 1.5;
+    g.desk.camera.azimuth = std::f32::consts::PI * 1.5;
     g.button(Key::N)?;
     assert_eq!(g.world.buildings().len(), 3);
     choose(&mut g, 10000)?;
@@ -84,7 +85,7 @@ fn demo_steps_follow_the_same_prefix_at_three_frame_rates() -> Result<()> {
             let ns = i * 1_000_000_000 / hz - (i - 1) * 1_000_000_000 / hz;
             g.update(Duration::from_nanos(ns))?;
         }
-        assert!(g.paused);
+        assert!(g.desk.paused);
         assert_eq!(g.count, 64);
         assert_eq!(g.world, done);
         g.button(Key::Period)?;
@@ -98,7 +99,7 @@ fn paused_inspection_and_recording_limits_do_not_apply_hidden_inputs() -> Result
     let mut g = fresh()?;
     let p = plan(&[])?;
     g.script = Some(p.clone());
-    g.paused = true;
+    g.desk.paused = true;
     for _ in 0..8 {
         g.button(Key::Period)?;
     }
@@ -107,7 +108,7 @@ fn paused_inspection_and_recording_limits_do_not_apply_hidden_inputs() -> Result
     g.button(Key::U)?;
     assert_eq!(g.world, simulate(&p, 8)?);
     g.script = None;
-    g.paused = false;
+    g.desk.paused = false;
     g.button(Key::U)?;
     assert_eq!(g.player().at, [258, 254]);
     assert!(g.world.pending(1).unwrap().is_empty());
@@ -119,9 +120,9 @@ fn paused_inspection_and_recording_limits_do_not_apply_hidden_inputs() -> Result
     g.count = (MAX_ACTIONS - 1) as u64;
     let before = g.world.clone();
     g.button(Key::E)?;
-    assert!(g.paused && g.full);
+    assert!(g.desk.paused && g.full);
     g.button(Key::P)?;
-    assert!(g.paused);
+    assert!(g.desk.paused);
     assert_eq!(g.world, before);
     assert_eq!(g.record.unwrap().inputs.len(), MAX_ACTIONS - 1);
     Ok(())
@@ -165,13 +166,13 @@ fn closing_an_active_host_waits_for_the_accepted_operation() -> Result<()> {
 #[test]
 fn markers_and_region_boundaries_follow_the_ledger_without_editing_it() -> Result<()> {
     let mut g = fresh()?;
-    g.camera.azimuth = 0.;
-    g.controls.keys.set(Key::D, true);
+    g.desk.camera.azimuth = 0.;
+    g.desk.controls.keys.set(Key::D, true);
     for _ in 0..12 {
         g.step()?;
     }
     assert_eq!(g.player().at, [256, 254]);
-    g.controls.keys = Default::default();
+    g.desk.controls.keys = Default::default();
     let c = g.world.clone();
     let mut triangles = vec![];
     for mode in [Mode::Colour, Mode::Depth, Mode::Contact] {
@@ -223,9 +224,13 @@ fn four_builders_share_the_fair_and_finish_with_empty_outboxes() -> Result<()> {
 
 #[test]
 fn local_village_shader_covers_the_generated_materials() -> Result<()> {
-    let village = Village::new(simulate(&starting(&[])?, 0)?, 0);
+    let village = fresh()?;
     let moving = props::compose(&village, Mode::Colour, true);
-    for data in [&terrain().data, village.props.data.as_ref(), &moving.data] {
+    for data in [
+        &Village::land(false).mesh.data,
+        &village.props.page.data,
+        &moving.data,
+    ] {
         for vertex in data.as_chunks::<40>().0 {
             let tag = f32::from_ne_bytes(vertex[36..].try_into().unwrap());
             let known = !matches!(tag, 25. | 27. | 40. ..43.);
@@ -271,10 +276,10 @@ fn every_lot_can_be_built_and_drawn() -> Result<()> {
         }
         c.apply(Input::Advance(1));
     }
-    let g = Village::new(c, 0);
+    let g = Village::new(c, 0, Look::default());
     let moving = props::compose(&g, Mode::Contact, true);
     assert!(moving.count() as usize > MAX_BUILDINGS);
-    for data in [&moving.data, g.props.data.as_ref()] {
+    for data in [&moving.data, &g.props.page.data] {
         assert!(
             data.as_chunks::<4>()
                 .0
@@ -286,16 +291,15 @@ fn every_lot_can_be_built_and_drawn() -> Result<()> {
 }
 
 #[test]
-fn scenery_reuses_the_same_prefix_until_a_harvest() -> Result<()> {
+fn scenery_stays_the_same_until_a_harvest() -> Result<()> {
     use std::sync::Arc;
     let mut g = fresh()?;
-    let before = g.props.data.clone();
+    let before = g.props.page.clone();
     g.button(Key::J)?;
-    let moving = props::compose(&g, Mode::Colour, true);
-    assert!(Arc::ptr_eq(moving.retained.as_ref().unwrap(), &before));
+    assert!(Arc::ptr_eq(&g.props.page, &before));
     choose(&mut g, 100)?;
     g.button(Key::E)?;
-    assert!(!Arc::ptr_eq(&g.props.data, &before));
+    assert!(!Arc::ptr_eq(&g.props.page, &before));
     Ok(())
 }
 
@@ -382,7 +386,7 @@ fn gamepad_gathering_commits_once_and_replays_like_the_keyboard() -> Result<()> 
                     State::dualsense(&usb).unwrap()
                 }
             };
-            for (key, down) in g.menu.process(Some(family), frame).keys {
+            for (key, down) in g.desk.menu.process(Some(family), frame).keys {
                 if down {
                     g.button(key)?;
                 }
@@ -398,7 +402,7 @@ fn gamepad_gathering_commits_once_and_replays_like_the_keyboard() -> Result<()> 
 #[test]
 fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Result<()> {
     let mut g = fresh()?;
-    g.controls.keys.set(Key::W, true);
+    g.desk.controls.keys.set(Key::W, true);
     let before = g.world.digest();
     for key in [
         Key::F4,
@@ -413,7 +417,7 @@ fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Resul
         Key::Escape,
     ] {
         assert_eq!(g.translate(key, true), None);
-        assert!(g.controls.keys.is_empty());
+        assert!(g.desk.controls.keys.is_empty());
     }
     assert_eq!(before, g.world.digest());
     assert_eq!(g.translate(Key::I, true), Some(Key::E));
@@ -422,10 +426,10 @@ fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Resul
     assert_eq!(g.translate(Key::F4, false), None);
     assert_eq!(g.translate(Key::F4, true), None);
     assert_eq!(g.translate(Key::W, true), Some(Key::W));
-    g.controls.keys.set(Key::W, true);
+    g.desk.controls.keys.set(Key::W, true);
     assert_eq!(g.translate(Key::F4, false), None);
-    assert!(g.controls.keys.has(Key::W));
-    g.controls.keys.set(Key::W, false);
+    assert!(g.desk.controls.keys.has(Key::W));
+    g.desk.controls.keys.set(Key::W, false);
     choose(&mut g, 100)?;
     g.record = Some(starting(&[])?);
     let command = g.translate(Key::I, true).unwrap();
@@ -439,36 +443,63 @@ fn opening_settings_clears_motion_and_only_translated_commands_commit() -> Resul
     Ok(())
 }
 
+fn press(g: &mut Village, keys: &[Key]) {
+    for &key in keys {
+        assert!(g.translate(key, true).is_none())
+    }
+}
+
+fn speak(g: &mut Village, language: Language) {
+    while g.desk.menu.language() != language {
+        press(g, &[Key::ArrowRight])
+    }
+}
+
 #[test]
 #[ignore = "requires fonts for all ten languages"]
 fn localized_hud_fonts() {
-    crate::player_services::Menu::check_hud_fonts(&[include_str!("strings.tsv")]);
+    use taktvale_client::windows::player::text;
+    for row in include_str!("strings.tsv").lines().skip(1) {
+        let mut cells = row.split('\t');
+        let id = cells.next().unwrap();
+        for (language, label) in Language::ALL.into_iter().zip(cells) {
+            assert!(
+                text::label(language, label, 24).is_some_and(|m| !m.runs.is_empty()),
+                "Missing glyph for {id} in {language:?}: {label}"
+            );
+        }
+    }
 }
 
 #[test]
 #[ignore = "requires hardware D3D12 and fonts for all ten languages"]
 fn localized_dialogue_readback() -> Result<()> {
     use sha2::{Digest, Sha256};
-    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0);
+    let mut g = fresh()?;
     let state = g.world.digest();
     let capture = env::var_os("TAKTVALE_DIALOGUE_IMAGES");
     let size = [1280, 800];
-    let mut easel = Easel::new(&terrain(), size, g.look)?;
+    let mut easel = Easel::new(&Village::land(false), size, g.desk.look)?;
     let lens = g.lens(size[0] as f32 / size[1] as f32);
     let mut seen = std::collections::HashSet::new();
-    for language in taktvale_client::windows::player::Language::ALL {
-        let pages = g.menu.open_test_notes(language, size, 115);
-        for page in 1..=pages {
+    for language in Language::ALL {
+        press(&mut g, &[Key::F4, Key::Tab]);
+        speak(&mut g, language);
+        press(&mut g, &[Key::Tab, Key::F1]);
+        for page in 1.. {
             let screen = g.frame_at(Mode::Colour, lens, true, true, size, |f| easel.pixels(f))?;
-            assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
+            if !seen.insert(Sha256::digest(&screen)) {
+                assert!(page > 2, "{language:?}");
+                break;
+            }
             if let Some(dir) = &capture {
                 let file = format!("alder-{}-{page}.png", language.tag());
                 crate::capture::png_at(&PathBuf::from(dir).join(file), &screen, size)?;
             }
-            assert!(g.translate(Key::PageDown, true).is_none());
+            press(&mut g, &[Key::PageDown]);
             assert_eq!(state, g.world.digest());
         }
-        g.menu.close_test_notes();
+        press(&mut g, &[Key::F4]);
     }
     println!("Captured {} dialogue pages", seen.len());
     easel.finish()?;
@@ -479,23 +510,28 @@ fn localized_dialogue_readback() -> Result<()> {
 #[ignore = "requires hardware D3D12 and fonts for all ten languages"]
 fn localized_hud_readback() -> Result<()> {
     use sha2::{Digest, Sha256};
-    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0);
+    let mut g = fresh()?;
     choose(&mut g, 100)?;
     g.button(Key::E)?;
     let state = g.world.digest();
     let capture = env::var_os("TAKTVALE_HUD_IMAGES");
     let size = [1280, 800];
-    let mut easel = Easel::new(&terrain(), size, g.look)?;
+    let mut easel = Easel::new(&Village::land(false), size, g.desk.look)?;
     let lens = g.lens(size[0] as f32 / size[1] as f32);
+    press(&mut g, &[Key::F4, Key::Tab, Key::F4]);
     for (page, help) in [("gather", false), ("recipes", true)] {
         g.help = help;
         let mut seen = std::collections::HashSet::new();
-        for language in taktvale_client::windows::player::Language::ALL {
-            g.menu.hud_language(language);
-            g.menu.test_text_size(130);
+        for language in Language::ALL {
+            press(&mut g, &[Key::F4]);
+            speak(&mut g, language);
+            press(&mut g, &[Key::ArrowDown; 4]);
+            press(&mut g, &[Key::ArrowLeft, Key::F4]);
             let max = panel::draw(&g, lens, [3840, 2160]).0.len();
             assert!(max < 16 << 20, "{language:?} {page} bytes={max}");
-            g.menu.test_text_size(100);
+            press(&mut g, &[Key::F4, Key::ArrowRight]);
+            press(&mut g, &[Key::ArrowUp; 4]);
+            press(&mut g, &[Key::F4]);
             let screen = g.frame_at(Mode::Colour, lens, true, true, size, |f| easel.pixels(f))?;
             assert!(seen.insert(Sha256::digest(&screen)), "{language:?} {page}");
             if let Some(dir) = &capture {
@@ -518,15 +554,14 @@ fn a_used_renderer_draws_like_a_fresh_one() -> Result<()> {
         light: 1,
         ..Look::default()
     };
-    let mut used = Easel::new(&terrain(), size, look)?;
+    let mut used = Easel::new(&Village::land(false), size, look)?;
     let picture = |inputs, easel: &mut Easel| {
-        let mut g = Village::new(simulate(&plan, inputs)?, inputs as u64);
-        g.look = look;
+        let g = Village::replay(&plan, inputs, look)?;
         let lens = g.lens(size[0] as f32 / size[1] as f32);
         g.frame(Mode::Colour, lens, false, false, |f| easel.pixels(f))
     };
     for inputs in [56, 59, 100, 155] {
-        let fresh = picture(inputs, &mut Easel::new(&terrain(), size, look)?)?;
+        let fresh = picture(inputs, &mut Easel::new(&Village::land(false), size, look)?)?;
         assert!(picture(inputs, &mut used)? == fresh, "{inputs}");
     }
     Ok(())
@@ -535,7 +570,7 @@ fn a_used_renderer_draws_like_a_fresh_one() -> Result<()> {
 #[test]
 #[ignore = "requires hardware D3D12"]
 fn player_settings_readback() -> Result<()> {
-    let mut g = Village::new(simulate(&starting(&[])?, 0)?, 0);
+    let mut g = fresh()?;
     let state = g.world.digest();
     let capture = env::var_os("TAKTVALE_SETTINGS_IMAGES");
     let size = if capture.is_some() {
@@ -543,7 +578,7 @@ fn player_settings_readback() -> Result<()> {
     } else {
         [1280, 720]
     };
-    let mut easel = Easel::new(&terrain(), size, g.look)?;
+    let mut easel = Easel::new(&Village::land(false), size, g.desk.look)?;
     let lens = g.lens(size[0] as f32 / size[1] as f32);
     let world = g.frame(Mode::Colour, lens, false, false, |f| easel.pixels(f))?;
     let depth = g.frame(Mode::Depth, lens, false, false, |f| easel.pixels(f))?;
@@ -558,7 +593,7 @@ fn player_settings_readback() -> Result<()> {
     for key in [Key::F4, Key::ArrowLeft, Key::ArrowUp, Key::Enter, Key::I] {
         assert!(g.translate(key, true).is_none());
     }
-    g.hide = true;
+    g.desk.hide = true;
     let pixels = g.frame(Mode::Colour, lens, true, true, |f| easel.pixels(f))?;
     assert_eq!(
         pixels,
@@ -568,10 +603,12 @@ fn player_settings_readback() -> Result<()> {
     if let Some(dir) = capture {
         let dir = PathBuf::from(dir);
         crate::capture::png_at(&dir.join("alder.png"), &pixels, size)?;
-        for language in taktvale_client::windows::player::Language::ALL {
+        press(&mut g, &[Key::Tab]);
+        for language in Language::ALL {
+            speak(&mut g, language);
             let mut captures = Vec::new();
-            for (page, options) in [("controls", false), ("options", true)] {
-                g.menu.preview(language, options);
+            for page in ["controls", "options"] {
+                press(&mut g, &[Key::Tab]);
                 let screen = g.frame(Mode::Colour, lens, true, true, |f| easel.pixels(f))?;
                 assert!(screen != plain && screen != pixels);
                 let file = format!("alder-{}-{page}.png", language.tag());

@@ -1,5 +1,5 @@
 use crate::{
-    gpu::{H, W},
+    capture::{H, W},
     math::{Lens, V, View, Y},
 };
 use anyhow::{Context, Result, ensure};

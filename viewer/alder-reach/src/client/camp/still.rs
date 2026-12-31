@@ -1,8 +1,7 @@
 use super::*;
 use crate::{
-    capture,
+    capture::{self, H, W},
     director::{self, Anchors, Plan as CameraPlan},
-    gpu::{H, W},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -13,7 +12,7 @@ const DEFAULTS: [(&str, View); 2] = [("orbit", View::Orbit), ("map", View::Fixed
 use super::places::anchors;
 fn takes(g: &mut Village, plan: Option<&CameraPlan>, a: &Anchors) -> Result<Vec<director::Take>> {
     director::takes(plan, a, &DEFAULTS, |view| {
-        g.camera.view = view;
+        g.desk.camera.view = view;
         g.lens(W as f32 / H as f32)
     })
 }
@@ -29,19 +28,18 @@ fn save(
     let views = takes(&mut g, plan, &a)?;
     let size = plan.map_or([W, H], CameraPlan::size);
     g.inspecting = true;
-    let mut land = terrain();
-    land.cutaway = plan.is_none();
-    let mut easel = Easel::new(&land, size, g.look)?;
+    g.cutaway = plan.is_none();
+    let mut easel = Easel::new(&Village::land(g.desk.look.lean), size, g.desk.look)?;
     fs::create_dir(path).context("Choose a new capture directory")?;
-    g.paused = true;
+    g.desk.paused = true;
     g.frames = (g.world.tick() % 216000) as u32;
     let state = g.world.digest();
     let mut v = json!({"version":1,"size":size,"cursor":g.count,"plan":input,
-        "world":g.world.view(),"characters":crate::rig::identity(),"presentation":g.look.record(),"water":{"mode":"procedural"},
+        "world":g.world.view(),"characters":{"warden":capture::digest(taktvale_view::rig::WARDEN)},"presentation":g.desk.look.record(),"water":{"mode":"procedural"},
         "adapter":easel.adapter()?,
         "binary":format!("{:x}",Sha256::digest(fs::read(std::env::current_exe()?)?)),
         "shader":crate::gpu::shaders()});
-    v["presentation"]["cutaway"] = json!(land.cutaway);
+    v["presentation"]["cutaway"] = json!(g.cutaway);
     if let Some(position) = session {
         v["session"] = position;
     }
@@ -50,12 +48,12 @@ fn save(
     }
     for take in views {
         if let Some(view) = take.view {
-            g.camera.view = view;
+            g.desk.camera.view = view;
         }
         let label = &take.label;
         v["cameras"][label] = take.lens.record();
         for &(name, mode) in capture::modes(plan) {
-            let markers = plan.map_or(!g.look.clean, |p| p.markers);
+            let markers = plan.map_or(!g.desk.look.clean, |p| p.markers);
             let draw = |frame: &Frame<'_>| easel.pixels(frame);
             let bytes = g.frame(mode, take.lens, markers, plan.is_none(), draw)?;
             v["geometry"][label] = easel.geometry();
@@ -87,7 +85,7 @@ fn check(path: &Path) -> Result<Value> {
     let count = v["cursor"].as_u64().context("Missing input count")?;
     let world = simulate(&plan, usize::try_from(count)?)?;
     ensure!(world.view() == v["world"], "Settlement differs from replay");
-    let mut g = Village::new(world, count);
+    let mut g = Village::new(world, count, Look::default());
     let a = anchors(&g.world);
     let camera = CameraPlan::load(&v)?;
     let views = takes(&mut g, camera.as_ref(), &a)?;
@@ -103,12 +101,18 @@ fn compare(a: &Path, b: &Path, portable: bool) -> Result<()> {
     capture::compare_frames(a, b, &x, &y, portable, &DEFAULTS)
 }
 
-fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Result<()> {
+fn from_plan(
+    look: Look,
+    stop: &str,
+    path: &str,
+    shots: Option<&str>,
+    rest: &[String],
+) -> Result<()> {
     let plan = plan(rest)?;
     let n = crate::project::boundary(stop, &plan)?;
     let shots = shots.map(|s| CameraPlan::read(Path::new(s))).transpose()?;
     save(
-        Village::replay(&plan, n)?,
+        Village::replay(&plan, n, look)?,
         Path::new(path),
         shots,
         Some(plan),
@@ -116,11 +120,11 @@ fn from_plan(stop: &str, path: &str, shots: Option<&str>, rest: &[String]) -> Re
     )
 }
 
-pub fn run(args: &[String]) -> Result<()> {
+pub fn run(look: Look, args: &[String]) -> Result<()> {
     match args {
-        [op, count, path, rest @ ..] if op == "capture" => from_plan(count, path, None, rest),
+        [op, count, path, rest @ ..] if op == "capture" => from_plan(look, count, path, None, rest),
         [op, count, shots, path, rest @ ..] if op == "shots" => {
-            from_plan(count, path, Some(shots), rest)
+            from_plan(look, count, path, Some(shots), rest)
         }
         [op, addr, path, rest @ ..] if op == "live" && rest.len() <= 1 => {
             let cameras = rest
@@ -130,7 +134,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let snapshot = crate::online::observe(addr)?;
             let position = json!({"ordinal":snapshot.revision(),"tip":snapshot.tip()});
             save(
-                Village::new(snapshot.camp().clone(), snapshot.cursor()),
+                Village::new(snapshot.camp().clone(), snapshot.cursor(), look),
                 Path::new(path),
                 cameras,
                 None,
@@ -143,7 +147,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let count = s.cursor();
             drop(s);
             save(
-                Village::new(world, count),
+                Village::new(world, count, look),
                 Path::new(path),
                 rest.first()
                     .map(|s| CameraPlan::read(Path::new(s)))

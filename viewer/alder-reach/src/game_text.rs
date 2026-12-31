@@ -1,37 +1,16 @@
-use std::borrow::Cow;
-
 include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 
-pub fn line<'a>(tag: &str, messages: &[Message<'a>]) -> Cow<'a, str> {
-    if let [only] = messages {
-        return only.render(tag);
+#[cfg(alder_display)]
+impl taktvale_player::phrase::Phrase for Message<'_> {
+    fn text(&self, tag: &str) -> std::borrow::Cow<'_, str> {
+        self.render(tag)
     }
-    let mut output = String::new();
-    for message in messages {
-        let label = message.render(tag);
-        if !label.is_empty() {
-            if !output.is_empty() {
-                output.push_str("    ");
-            }
-            output.push_str(&label);
+    fn literal(&self) -> Option<&str> {
+        match self {
+            Self::Literal(text) => Some(text),
+            _ => None,
         }
     }
-    output.into()
-}
-
-pub fn stroke_line(messages: &[Message<'_>]) -> String {
-    let mut ascii = String::new();
-    for symbol in line("en", messages).chars() {
-        match symbol {
-            '←' => ascii.push_str("LEFT"),
-            '→' => ascii.push_str("RIGHT"),
-            '×' => ascii.push('X'),
-            '·' | '–' => ascii.push('-'),
-            ':' => ascii.push(' '),
-            ch => ascii.push(ch.to_ascii_uppercase()),
-        }
-    }
-    ascii
 }
 
 impl<'a> Message<'a> {
@@ -40,9 +19,10 @@ impl<'a> Message<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, alder_display))]
 mod tests {
-    use super::{Message as M, *};
+    use super::Message as M;
+    use taktvale_player::phrase::{line, stroke_line};
 
     #[test]
     fn translations_accept_values_as_data_and_fall_back_as_a_unit() {

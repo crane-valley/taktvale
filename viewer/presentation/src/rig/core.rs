@@ -77,7 +77,8 @@ impl Draw {
 }
 
 impl Book {
-    pub(super) fn add(&mut self, data: &'static [u8]) -> Result<()> {
+    /// Add the parts of a packed rig. Their names must be new to the book.
+    pub fn add(&mut self, data: &'static [u8]) -> Result<()> {
         self.add_with(data, |_| {})
     }
 }
