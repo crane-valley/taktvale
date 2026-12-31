@@ -2,7 +2,7 @@ use std::{mem::ManuallyDrop, path::Path};
 use taktvale_conformance::{Draws, Foreign, Things};
 use taktvale_d3d12::{self as d3d12, Direct3d12};
 use taktvale_gpu::{Beyond, Commands, CommandsOf, Device, Error, Result};
-use taktvale_shaders::{Compiler, Form};
+use taktvale_shaders::Form;
 use windows::{
     Win32::{
         Foundation::RECT,
@@ -190,9 +190,7 @@ impl Own {
 
 impl Foreign<Direct3d12> for Own {
     fn new(d: &Direct3d12, things: &Things) -> Result<Self> {
-        let dxc =
-            std::env::var_os("TAKTVALE_SHADERS_DXC").expect("TAKTVALE_SHADERS_DXC names dxc.exe");
-        let compiler = Compiler::beside(Path::new(&dxc)).map_err(Error::invalid)?;
+        let compiler = taktvale_shaders::find().map_err(Error::invalid)?;
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
         let code = |entry, target| {
             let made = compiler.plain(&file, entry, target, Form::Dxil, "");

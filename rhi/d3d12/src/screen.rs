@@ -1,5 +1,5 @@
 use super::{
-    Direct3d12, Shared, fault,
+    Direct3d12, Shared,
     format::formats,
     memory::{Core, Descriptors},
 };
@@ -99,9 +99,9 @@ impl Screen {
             unsafe {
                 let raw = &chain.raw.0;
                 raw.ResizeBuffers(COUNT, size[0], size[1], same, chain.flags)
-                    .map_err(|e| fault("resize", e))?;
+                    .map_err(|e| core.fault("resize", e))?;
                 for i in 0..COUNT {
-                    let image = raw.GetBuffer(i).map_err(|e| fault("back buffer", e))?;
+                    let image = raw.GetBuffer(i).map_err(|e| core.fault("back buffer", e))?;
                     self.images.push(Shared(image))
                 }
                 self.at = raw.GetCurrentBackBufferIndex() as usize
@@ -131,7 +131,7 @@ impl Screen {
     pub fn raw(&self) -> Option<&IDXGISwapChain3> {
         self.chain.as_ref().map(|c| &c.raw.0)
     }
-    pub fn answer(&self) -> Result<Acquired> {
+    pub fn answer(&self, core: &Core) -> Result<Acquired> {
         if self.hidden {
             return Ok(Acquired::Skip);
         }
@@ -151,12 +151,12 @@ impl Screen {
             if status == DXGI_STATUS_OCCLUDED {
                 return Ok(Acquired::Skip);
             }
-            status.ok().map_err(|e| fault("present", e))?;
+            status.ok().map_err(|e| core.fault("present", e))?;
             chain.covered.store(false, Ordering::Relaxed)
         }
         Ok(Acquired::Ready)
     }
-    pub fn present(&mut self) -> Result<()> {
+    pub fn present(&mut self, core: &Core) -> Result<()> {
         let Some(chain) = &self.chain else {
             self.shown = Some(self.at);
             self.at = (self.at + 1) % self.images.len();
@@ -175,7 +175,7 @@ impl Screen {
         self.at = at as usize;
         let covered = status == DXGI_STATUS_OCCLUDED;
         chain.covered.store(covered, Ordering::Relaxed);
-        status.ok().map_err(|e| fault("present", e))
+        status.ok().map_err(|e| core.fault("present", e))
     }
 }
 
@@ -236,7 +236,7 @@ impl Direct3d12 {
     }
     fn chain(&self, window: isize, format: Format, pace: Pace) -> Result<Chain> {
         let platform = &self.core.platform.0;
-        let place = |e| fault("swap chain", e);
+        let place = |e| self.core.fault("swap chain", e);
         let factory = if platform.validation == Validation::Off {
             platform.factory.clone()
         } else {
@@ -323,7 +323,7 @@ impl Direct3d12 {
         if self.core.platform.0.validation == Validation::Off {
             return Ok(0);
         }
-        let place = |e| fault("DXGI messages", e);
+        let place = |e| self.core.fault("DXGI messages", e);
         let (mut errors, mut warnings) = (vec![], 0);
         // SAFETY: Asks for the length of each message first, and then gives it
         // aligned memory of that length.
