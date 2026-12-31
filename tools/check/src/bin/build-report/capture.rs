@@ -32,6 +32,7 @@ pub fn product(bin: &str) -> Result<(&'static str, &'static [&'static str])> {
         "taktvale-settlement-check" => ("action/settlement", &[]),
         "taktvale-expedition-check" => ("action/expedition", &[]),
         "taktvale-alder" => ("viewer/alder-reach", &[]),
+        "taktvale-emberford" => ("viewer/emberford", &[]),
         _ => bail!("Unsupported product {bin}"),
     })
 }

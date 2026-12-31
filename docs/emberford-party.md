@@ -11,7 +11,7 @@ To follow a viewpoint without occupying a seat, run
 The [observation reader](observation-deltas.md) uses a separate loopback
 socket. The `lab` command has no observer option.
 
-Build `taktvale-party` in `action` with `cargo build --locked --release --bin taktvale-party` and put it on the path. Emberford has no window in this revision. No display or GPU is required.
+Build `taktvale-party` in `action` with `cargo build --locked --release --bin taktvale-party` and put it on the path. The lab and server commands need no display or GPU. For the optional window on Windows, build the [player](emberford-player.md#play-the-sample).
 
 ## Reproduce a multiplayer run from a terminal
 
@@ -21,7 +21,7 @@ taktvale-party frontier lab dedicated 4 crew --gap 3 901 3152
 taktvale-party frontier lab player 3 retry --paced --gap 2 1010 2011 --resume crew/left.json
 ```
 
-Use a new report directory for every run. To resume after host process loss, [create an expedition directory](emberford-recovery.md) once and use `--world DIR` as the last option on `lab` or `serve`. Keep that directory private and store all reports and guest recordings outside it. Replace the sample with `--mission FILE` or start from a verified `--resume SAVE` as the last option. Supply a [mission JSON file](../action/examples/emberford.json) or the unwrapped `save` object from a checkpoint. With `--gap SLOT LEAVE BACK`, the selected client saves its prefix and exits before input LEAVE. A fresh process opens that prefix at BACK. Choose an invited seat and two increasing boundaries strictly inside the remaining run. In the example the guest leaves just after entering the den and returns just after the defeat.
+Use a new report directory for every run. To resume after host process loss, [create an expedition directory](emberford-recovery.md) once and use `--world DIR` as the last option on `lab`, `serve` or the `host` of the window. Keep that directory private and store all reports and guest recordings outside it. Replace the sample with `--mission FILE` or start from a verified `--resume SAVE` as the last option. Supply a [mission JSON file](../action/examples/emberford.json) or the unwrapped `save` object from a checkpoint. With `--gap SLOT LEAVE BACK`, the selected client saves its prefix and exits before input LEAVE. A fresh process opens that prefix at BACK. Choose an invited seat and two increasing boundaries strictly inside the remaining run. In the example the guest leaves just after entering the den and returns just after the defeat.
 
 Inspect `report.json` for the run, receipts, bytes transferred, per-seat fallback counts, guest bindings, recovered ticks, host timings and replay status. The lab checks the departure, control mask of every turn, handoff count, catch-up length, reciprocal payload totals, terminal receipts and exact save against an independent offline continuation. It also reads and replays the written file. Check `run.stage` and `run.remaining` to distinguish mission success from a successful test of failure. Keep `start.json`, `save.json` and the optional `left.json` to reproduce any view. All three use the same save type as the seed. [Placed parties](placed-hosts.md) keep a world checkpoint in each file. Use its embedded `expedition` for local-only tools.
 
@@ -29,9 +29,22 @@ Pass a [campaign departure](expedition-campaigns.md#play-or-host-a-leg)
 through `--resume` to take supplies into a leg. Return the final placed
 save to the same campaign history to settle the delivery.
 
+## Play with a local host
+
+Start the first command and run the second in another terminal. The player host controls slot 0. Choose a free local port. For additional guests increase the seat count and join slots 2 and 3.
+
+```powershell
+taktvale-emberford host 4252 2 --record leader.json
+taktvale-emberford join 4252 1 --record guest.json
+```
+
+Use the [local controls](emberford-player.md#play-the-sample). G hands your seat to its script or gives you control again. The display counts the seats that people hold, including those that run the guide. Escape leaves. The session keeps moving while the window is unfocused and clears held input on focus loss. Pause and step are local-only controls. A separate thread keeps the network clock. The window follows committed turns, checks the simulation every 60 ticks and on completion, and can skip pictures on a slow GPU.
+
+Place `--guide` immediately after the seat count or guest slot to start on the script. Then choose a fresh `--record` path and, as the last option, `--resume SAVE`, `--mission FILE` or, on the host, `--world DIR`. A normal close after synchronization writes the last prefix that the window applied. The host may have advanced since that boundary. After a lost connection the window stays open with its last state, and leaving it still writes the recording.
+
 ## Use a dedicated server
 
-Start the following commands in three terminals. Seats start at 0. A bot follows the script.
+Start the following commands in three terminals. Seats start at 0. A bot follows the script. A window can take the place of either bot with `taktvale-emberford join`.
 
 ```sh
 taktvale-party frontier serve 4253 2 ridge

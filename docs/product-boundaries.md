@@ -18,8 +18,9 @@ cannot show that another project's rules or source assets were absent.
 | [Game text compiler](game-localization.md) | Standard library and the consuming player's selected catalogs at build time | Runtime translation parsing, other games' catalogs and authoritative game code |
 | [Dialogue layout](game-localization.md#dialogue-layout) | Optional Unicode line breaks and grapheme segmentation, caller-supplied measurements | Source catalogs, grammar parser, GPU and game state |
 
-The [Alder Reach player](../viewer/alder-reach/Cargo.toml) still depends
-on the full action library. Its build can see expedition and network
+The [Alder Reach](../viewer/alder-reach/Cargo.toml) and
+[Emberford](../viewer/emberford/Cargo.toml) players still depend on the
+full action library. Their builds can see each other's rules and network
 sources. Use the dedicated checks for replay isolation.
 
 The products have separate Cargo roots and share source modules. A

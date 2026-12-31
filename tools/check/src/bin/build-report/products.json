@@ -118,9 +118,9 @@
     "id": "generated:shaders",
     "inputs": [
       "render/kit/hlsl/",
-      "viewer/alder-reach/build.rs",
-      "viewer/alder-reach/shaders/",
-      "viewer/alder-reach/src/client/gpu/layout.rs"
+      "viewer/player/build.rs",
+      "viewer/player/shaders/",
+      "viewer/player/src/gpu/layout.rs"
     ],
     "needs": ["crate:tools/shaders", "crate:render/kit"],
     "external": ["dxcompiler.dll", "dxil.dll"]
@@ -128,6 +128,14 @@
   {
     "id": "crate:viewer/alder-reach",
     "inputs": ["viewer/alder-reach/scenes/"],
+    "needs": ["shared:presentation", "generated:shaders"]
+  },
+  {
+    "id": "crate:viewer/emberford",
+    "needs": ["shared:presentation", "generated:shaders"]
+  },
+  {
+    "id": "crate:viewer/player",
     "needs": ["shared:presentation", "generated:shaders"]
   },
   {
@@ -141,7 +149,8 @@
   {
     "id": "checks:localization",
     "inputs": [
-      "viewer/alder-reach/src/player_services/common.tsv",
+      "viewer/player/src/words.tsv",
+      "viewer/player/src/menu/phrases.tsv",
       "viewer/alder-reach/src/client/camp/strings.tsv",
       "viewer/alder-reach/src/client/camp/dialogue.tsv"
     ]
@@ -240,9 +249,11 @@
     "needs": [
       "packer:playkit",
       "crate:viewer/alder-reach",
+      "crate:viewer/emberford",
       "crate:action",
       "checks:action",
-      "checks:viewer/alder-reach"
+      "checks:viewer/alder-reach",
+      "checks:viewer/emberford"
     ]
   },
   {

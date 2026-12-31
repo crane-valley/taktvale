@@ -187,7 +187,12 @@ pub fn verify(root: &Path, dir: &Path, build: &Capture) -> Result<Value> {
                         == Some(&source("viewer/alder-reach/examples/playkit/ONLINE.md")?),
                     "Stale online room guide"
                 );
-                for bin in ["taktvale-online", "taktvale-camp", "taktvale-alder"] {
+                for bin in [
+                    "taktvale-online",
+                    "taktvale-camp",
+                    "taktvale-alder",
+                    "taktvale-emberford",
+                ] {
                     let exe = format!("{bin}{}", env::consts::EXE_SUFFIX);
                     ensure!(
                         actual.contains_key(&exe),

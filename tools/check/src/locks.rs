@@ -28,6 +28,8 @@ const ROOTS: &[&str] = &[
     "tools/hand",
     "tools/shaders",
     "viewer/alder-reach",
+    "viewer/emberford",
+    "viewer/player",
     "viewer/presentation",
 ];
 

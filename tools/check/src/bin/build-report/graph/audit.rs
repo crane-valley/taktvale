@@ -12,8 +12,8 @@ fn required(c: &Capture, graph: &Inventory) -> Result<Vec<(&'static str, &'stati
     if dir == "action/expedition" {
         required.push(("generated:bellback.tvcp", "action/expedition/bellback.tvcp"));
     }
-    if c.target == "x86_64-pc-windows-msvc" && dir == "viewer/alder-reach" {
-        required.push(("generated:shaders", "viewer/alder-reach/shaders.rs"));
+    if c.target == "x86_64-pc-windows-msvc" && dir.starts_with("viewer/") {
+        required.push(("generated:shaders", "viewer/player/shaders.rs"));
     }
     Ok(required)
 }
@@ -215,9 +215,9 @@ pub fn audit(graph: Inventory, c: Capture) -> Result<Value> {
             "generated:shaders" => &[
                 "render/kit/hlsl/taktvale/draw.hlsli",
                 "tools/shaders/src/build.rs",
-                "viewer/alder-reach/build.rs",
-                "viewer/alder-reach/shaders/village.hlsl",
-                "viewer/alder-reach/src/client/gpu/layout.rs",
+                "viewer/player/build.rs",
+                "viewer/player/shaders/world.hlsl",
+                "viewer/player/src/gpu/layout.rs",
             ],
             _ => bail!("Unknown generator {recipe}"),
         };
