@@ -97,9 +97,7 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     sync_dir(parent(path))
 }
 pub fn export(root: &Files, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if parent(path).canonicalize()? == root.reader.root {
-        return Err(invalid("Export outside the world directory"));
-    }
+    root.outside(path)?;
     let mut file = File::create_new(path)?;
     file.write_all(bytes)?;
     file.sync_all()?;

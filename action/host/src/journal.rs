@@ -10,13 +10,7 @@ use crate::{
 };
 use file::Disk;
 use sha2::{Digest, Sha256};
-use std::{
-    fmt::Write as _,
-    fs::File,
-    io::{self, Read as _},
-    path::Path,
-    sync::OnceLock,
-};
+use std::{fmt::Write as _, io, path::Path, sync::OnceLock};
 
 pub type Hash = [u8; 32];
 
@@ -78,7 +72,7 @@ pub struct Journal<W> {
     broken: bool,
 }
 
-fn event(log: &[u8]) -> io::Result<(&[u8], &[u8])> {
+pub(crate) fn event(log: &[u8]) -> io::Result<(&[u8], &[u8])> {
     let (&length, rest) = log
         .split_first()
         .ok_or_else(|| invalid("Truncated world event"))?;
@@ -355,10 +349,7 @@ impl<W: World> Journal<W> {
 
     /// Reads a file of [`Journal::export`].
     pub fn import(path: &Path) -> io::Result<Self> {
-        let mut bytes = vec![];
-        let file = File::open(path)?;
-        file.take(file::LIMIT + 1).read_to_end(&mut bytes)?;
-        Self::unpack(&bytes)
+        Self::unpack(&publication::read(path, file::LIMIT)?)
     }
 
     pub fn files(&self) -> Option<&Files> {

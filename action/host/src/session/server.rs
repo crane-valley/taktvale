@@ -126,7 +126,10 @@ impl Peer {
     fn accept(&mut self, traffic: &mut Traffic, expected: Option<Hash>) -> io::Result<bool> {
         let now = Instant::now();
         if !self.parse(traffic, expected)? {
-            let gone = matches!(self.stream.peek(&mut [0]), Ok(0));
+            let gone = match self.stream.peek(&mut [0]) {
+                Ok(length) => length == 0,
+                Err(e) => !blocked(&e),
+            };
             if gone || self.permit.as_ref().is_some_and(Permit::closed) {
                 return Err(ErrorKind::ConnectionAborted.into());
             }

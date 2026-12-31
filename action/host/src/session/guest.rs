@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     invalid,
-    journal::{Hash, Journal, World},
+    journal::{Hash, Journal, World, event},
     socket::{TIMEOUT, address, await_news},
 };
 use std::{
@@ -129,9 +129,10 @@ impl<W: World> Guest<W> {
         self.journal.as_ref().expect("a joined guest has a world")
     }
 
-    /// The world, unless this copy proved to differ from the host's.
+    /// The world, unless this copy broke or proved to differ from the host's.
     pub fn into_journal(self) -> Option<Journal<W>> {
-        self.journal.filter(|_| !self.diverged)
+        self.journal
+            .filter(|journal| !self.diverged && journal.ready().is_ok())
     }
 
     pub fn settings(&self) -> u8 {
@@ -202,6 +203,18 @@ impl<W: World> Guest<W> {
         &mut self,
         before: &mut dyn FnMut(&W, W::Event) -> io::Result<()>,
     ) -> io::Result<News<W>> {
+        let news = self.look(before);
+        if news.is_err() {
+            self.closed = true;
+            self.input.clear();
+        }
+        news
+    }
+
+    fn look(
+        &mut self,
+        before: &mut dyn FnMut(&W, W::Event) -> io::Result<()>,
+    ) -> io::Result<News<W>> {
         let mut news = News {
             events: vec![],
             answers: vec![],
@@ -211,8 +224,9 @@ impl<W: World> Guest<W> {
         }
         self.receive()?;
         let until = Instant::now() + SLICE;
+        let joined = self.joined;
         let mut idle = false;
-        while !idle && !self.ended {
+        while !idle && !self.ended && self.joined == joined {
             idle = match self.batch.take() {
                 Some(batch) => {
                     self.replay(batch, &mut news, before)?;
@@ -307,11 +321,12 @@ impl<W: World> Guest<W> {
             .as_mut()
             .ok_or_else(|| invalid("Session commit without a world"))?;
         let rest = &batch.events[batch.used..];
-        if let Some(&length) = rest.first() {
-            let event = rest.get(..1 + usize::from(length)).unwrap_or(rest);
-            before(journal.world(), W::read(&event[1..])?)?;
-            journal.replay(event, |_, event, effect| news.events.push((event, effect)))?;
-            batch.used += event.len();
+        if !rest.is_empty() {
+            let (bytes, later) = event(rest)?;
+            before(journal.world(), W::read(bytes)?)?;
+            let one = &rest[..rest.len() - later.len()];
+            journal.replay(one, |_, event, effect| news.events.push((event, effect)))?;
+            batch.used += one.len();
             if !self.joined {
                 self.traffic.catchup += 1;
             }

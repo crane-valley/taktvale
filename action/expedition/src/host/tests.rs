@@ -227,7 +227,7 @@ fn a_silent_or_wrong_player_leaves_and_the_party_goes_on() {
 
 #[test]
 fn a_guest_does_not_accept_another_input_in_its_name() {
-    for code in [4, GUIDED] {
+    for (code, early) in [(4, false), (GUIDED, false), (4, true)] {
         let terms = Terms {
             seats: 0b10,
             settings: 0,
@@ -237,7 +237,9 @@ fn a_guest_does_not_accept_another_input_in_its_name() {
         let order = (code != GUIDED).then(|| Input::unpack(code).unwrap());
         let guest = thread::spawn(move || {
             let mut guest = Guest::join(port, 1, false, &mut None, NEVER).unwrap();
-            let refused = guest.next(|| order, NEVER).is_err();
+            let start = Instant::now();
+            let late = || start.elapsed() > Duration::from_secs(5);
+            let refused = [(); 2].map(|()| guest.next(|| order, late).is_err());
             (refused, guest.log().boundary())
         });
         let mut wait = |wanted: fn(&Request) -> bool| loop {
@@ -252,8 +254,12 @@ fn a_guest_does_not_accept_another_input_in_its_name() {
             }
         };
         wait(|request| *request == Request::Ready);
-        wait(|request| matches!(request, Request::Submit { .. }));
-        assert_eq!(guest.join().unwrap(), (true, 0));
+        if early {
+            host.commit(&[[one(); 4]]).unwrap();
+        } else {
+            wait(|request| matches!(request, Request::Submit { .. }));
+        }
+        assert_eq!(guest.join().unwrap(), ([true; 2], 0));
     }
 }
 
