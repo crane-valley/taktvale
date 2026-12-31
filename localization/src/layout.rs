@@ -147,7 +147,7 @@ fn ends_phrase(language: &str, left: char, right: char) -> bool {
             space
                 || matches!(left, '”' | '’' | '…')
                 || matches!(class, ClosePunctuation | CloseParenthesis | Exclamation)
-                || hiragana(left) && !hiragana(right)
+                || hiragana(left) && !matches!(left, 'お' | 'ご') && !hiragana(right)
         }
         _ => true,
     }
@@ -496,6 +496,11 @@ mod tests {
                 "暗くなる前に火皿へ油を注ぐ。",
                 7,
                 "暗くなる前に|火皿へ油を|注ぐ。",
+            ),
+            (
+                "その席は空けておいて。前にお椀をひとつ置いてね。",
+                16,
+                "その席は空けておいて。|前にお椀をひとつ置いてね。",
             ),
             ("（東）西，南．北！上", 4, "（東）|西，南．|北！上"),
             (
