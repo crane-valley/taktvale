@@ -93,7 +93,8 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
         })
     }
 
-    /// `None` while the device is lost.
+    /// `None` while the device is lost. The player sees nothing new then, so a
+    /// game that can stop its clock should do so.
     pub fn get(&mut self) -> Option<&mut Open<D, R>> {
         self.open.as_mut()
     }
@@ -107,8 +108,8 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
     /// hidden. A lost device or one without memory counts as `Skip`. The next
     /// calls open it again instead of drawing, with growing pauses, also after an
     /// error of `make`. The error comes back when that fails too often, or after a
-    /// minute if it is one of the device, as during the update of a driver. Every
-    /// other error of `draw` comes back at once.
+    /// minute while no device can be opened, as during the update of a driver.
+    /// Every other error of `draw` comes back at once.
     pub fn draw(
         &mut self,
         input: &Input,
@@ -160,7 +161,7 @@ impl<'w, D: Paced, R> Screen<'w, D, R> {
                 self.answer = Some(Acquired::Ready);
                 Ok(Acquired::Skip)
             }
-            Err(why) if of_device(&*why).is_some() => {
+            Err(why) if absent(&*why) => {
                 self.away += start.elapsed();
                 if self.away >= AWAY {
                     return Err(self.over(why.to_string()));
@@ -226,6 +227,10 @@ fn of_device<'a>(why: &'a (dyn Error + 'static)) -> Option<&'a gpu::Error> {
 fn ended(why: &(dyn Error + 'static)) -> bool {
     let known = of_device(why);
     known.is_some_and(|e| matches!(e, gpu::Error::Lost(_) | gpu::Error::OutOfMemory(_)))
+}
+fn absent(why: &(dyn Error + 'static)) -> bool {
+    let known = of_device(why);
+    known.is_some_and(|e| matches!(e, gpu::Error::Lost(_) | gpu::Error::Unsupported(_)))
 }
 
 #[cfg(test)]
@@ -305,25 +310,29 @@ mod tests {
 
     #[test]
     fn content_that_fails_too_often_ends_the_game_with_both_reasons() {
-        let first = Cell::new(true);
-        let make = || match first.replace(false) {
-            true => made(0),
-            false => Err("no such asset".into()),
-        };
-        let mut screen = Screen::open(make).unwrap();
-        let input = window([8; 2]);
-        let mut answer = screen.draw(&input, |_| Err(gpu::Error::Lost("driver".into()).into()));
-        for _ in 0..TRIES {
-            assert_eq!(answer.unwrap(), Acquired::Skip);
-            assert!(screen.wait().rest <= SKIPPED);
-            screen.again = Instant::now();
-            answer = screen.draw(&input, |_| panic!("drawn"))
+        let asset = || Failure::from("no such asset");
+        let memory = || Failure::from(gpu::Error::OutOfMemory("content".into()));
+        for why in [asset, memory] {
+            let first = Cell::new(true);
+            let make = || match first.replace(false) {
+                true => made(0),
+                false => Err(why()),
+            };
+            let mut screen = Screen::open(make).unwrap();
+            let input = window([8; 2]);
+            let mut answer = screen.draw(&input, |_| Err(gpu::Error::Lost("driver".into()).into()));
+            for _ in 0..TRIES {
+                assert_eq!(answer.unwrap(), Acquired::Skip);
+                assert!(screen.wait().rest <= SKIPPED);
+                screen.again = Instant::now();
+                answer = screen.draw(&input, |_| panic!("drawn"))
+            }
+            let said = answer.unwrap_err().to_string();
+            assert_eq!(
+                said,
+                format!("{}; {}", gpu::Error::Lost("driver".into()), why())
+            )
         }
-        let said = answer.unwrap_err().to_string();
-        assert!(
-            said.contains("driver") && said.contains("no such asset"),
-            "{said}"
-        )
     }
 
     #[test]

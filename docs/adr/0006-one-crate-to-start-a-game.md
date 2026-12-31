@@ -66,7 +66,8 @@ game.
 - Bad, because the window and the pads exist only on Windows. `Screen` and
   `Input` build everywhere.
 - Bad, because the last picture stands still for a minute before the game ends
-  when the device is gone for good.
+  when the device is gone for good. A game stops its clock while `Screen::get`
+  gives nothing. One that is played with others goes on unseen.
 - Sound came after this record, with [one stream](0007-one-stream-for-sound.md).
 - Alder Reach [moved to the crate](0008-alder-reach-on-the-rendering-layers.md)
   after this record, and `stage` and winit went. [Emberford](0009-share-the-player-between-two-games.md) followed.
