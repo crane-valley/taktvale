@@ -180,8 +180,8 @@ impl<W: World> Guest<W> {
             .checked_add(1)
             .ok_or_else(|| invalid("Too many requests on one connection"))?;
         message.write(&mut self.output);
-        self.flush()?;
-        Ok(self.numbers)
+        let sent = self.flush().map(|()| self.numbers);
+        self.over(sent)
     }
 
     /// Waits a moment for the host unless there is something left to replay.
@@ -204,11 +204,17 @@ impl<W: World> Guest<W> {
         before: &mut dyn FnMut(&W, W::Event) -> io::Result<()>,
     ) -> io::Result<News<W>> {
         let news = self.look(before);
-        if news.is_err() {
+        self.over(news)
+    }
+
+    fn over<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        if result.is_err() {
             self.closed = true;
+            self.batch = None;
             self.input.clear();
+            self.output.clear();
         }
-        news
+        result
     }
 
     fn look(

@@ -220,9 +220,10 @@ impl Host {
                 idle.rest(active, (!alone).then_some(due));
                 continue;
             }
-            if let Some(turn) = self.turn(order(), &mut stop)? {
-                see(self.log(), turn)?;
-            }
+            let Some(turn) = self.turn(order(), &mut stop)? else {
+                break;
+            };
+            see(self.log(), turn)?;
             due = (due + PERIOD).max(Instant::now().checked_sub(BEHIND).unwrap_or(due));
         }
         Ok(())

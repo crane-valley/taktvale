@@ -94,8 +94,11 @@ fn the_rules_digest_of_a_game_covers_every_file_of_its_rules() {
         let listed: BTreeSet<_> = found.files.into_iter().collect();
         let package = format!("taktvale-{game}");
         let rule = format!("libtaktvale_{game}.d");
-        let compiled = compiled(&repo, "rules", &["-p", &package, "--lib"], &rule);
+        let args = ["-p", &package, "--lib", "--features", "host"];
+        let mut compiled = compiled(&repo, "rules", &args, &rule);
         assert!(compiled.contains(&format!("{own}/src/lib.rs")));
+        let host = format!("{own}/src/host");
+        compiled.retain(|name| !name.starts_with("action/host/") && !name.starts_with(&host));
         assert_eq!(compiled.difference(&listed).next(), None, "{game}");
     }
 }

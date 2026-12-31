@@ -286,6 +286,7 @@ fn a_wrong_event_breaks_the_journal() {
         let mut world = sum::<31>();
         assert!(world.replay(log, |_, _, _| {}).is_err());
         assert!(world.append(&run(0..1)).is_err());
+        assert!(sum::<31>().follow(&world).is_err());
     }
     assert!(Journal::<Sum>::new(vec![0; 7]).is_err());
     assert!(Journal::<Sum>::new(vec![0; MAX_START + 1]).is_err());

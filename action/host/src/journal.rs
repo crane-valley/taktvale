@@ -295,6 +295,7 @@ impl<W: World> Journal<W> {
 
     /// Appends what a longer history of the same world has more.
     pub fn follow(&mut self, longer: &Self) -> io::Result<()> {
+        longer.ready()?;
         let offset = longer
             .since(self.position)
             .ok_or_else(|| invalid("Expected a longer history of this world"))?;
