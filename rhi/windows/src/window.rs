@@ -283,7 +283,7 @@ pub fn run<T: Send>(
             .spawn_scoped(s, || {
                 let _over = over;
                 game(&mut Shell::new(&post, config))
-            })?;
+            });
         let show = if config.activate {
             SW_SHOWNORMAL
         } else {
@@ -292,7 +292,7 @@ pub fn run<T: Send>(
         // SAFETY: The window belongs to this thread.
         let _ = unsafe { ShowWindow(hwnd(window.handle), show) };
         pump();
-        Ok(game.join().unwrap_or_else(|panic| resume_unwind(panic)))
+        Ok(game?.join().unwrap_or_else(|panic| resume_unwind(panic)))
     })
 }
 
