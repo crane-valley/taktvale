@@ -15,17 +15,15 @@ const NEAR: f32 = 26.;
 #[derive(Default)]
 pub struct Land {
     pub mesh: Mesh,
+    pub patches: Vec<Patch>,
     pub models: Vec<Model>,
     pub rigs: Vec<&'static [u8]>,
 }
 
-impl From<Mesh> for Land {
-    fn from(mesh: Mesh) -> Self {
-        Self {
-            mesh,
-            ..Self::default()
-        }
-    }
+pub struct Patch {
+    pub centre: V,
+    pub radius: f32,
+    pub data: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -88,6 +86,12 @@ impl Page {
     }
 }
 
+pub struct Ground {
+    pub centre: V,
+    pub radius: f32,
+    pub mesh: Vertices,
+}
+
 pub struct Held {
     pub page: Arc<Page>,
     pub ground: Option<Vertices>,
@@ -112,7 +116,7 @@ fn outside(clip: &Rows, at: V, radius: f32) -> bool {
 
 pub struct Still<'a> {
     pub here: Buffer,
-    pub land: &'a [Vertices],
+    pub land: &'a [Ground],
     pub shapes: &'a Shapes,
     pub pages: Vec<(&'a Held, usize)>,
 }
@@ -120,7 +124,7 @@ pub struct Still<'a> {
 impl<'a> Still<'a> {
     pub fn new(
         here: Buffer,
-        land: &'a [Vertices],
+        land: &'a [Ground],
         shapes: &'a Shapes,
         held: &'a [Held],
         focus: V,
@@ -136,7 +140,11 @@ impl<'a> Still<'a> {
 
     pub fn fill(&self, raster: &mut impl Raster, clip: &Rows, near: bool) {
         raster.vertices(1, self.here, 0);
-        super::fill(raster, self.land);
+        for ground in self.land {
+            if !outside(clip, ground.centre, ground.radius) {
+                super::fill(raster, &[ground.mesh])
+            }
+        }
         let seen = |(held, _): &&(&Held, usize)| !outside(clip, held.page.centre, held.page.radius);
         for (held, _) in self.pages.iter().filter(seen) {
             super::fill(raster, held.ground.as_slice())
@@ -165,7 +173,7 @@ impl<'a> Still<'a> {
 mod tests {
     use super::*;
     use crate::{
-        gpu::light,
+        gpu::{api::*, light},
         look::Look,
         math::{Camera, View, X, Y, Z},
     };
@@ -187,6 +195,60 @@ mod tests {
         let sun = light::sun(Look::default(), X * 100.);
         assert!(!outside(&sun, X * 100. + Z * 10., 1.));
         assert!(outside(&sun, Y * 3., 10.));
+    }
+
+    #[derive(Default)]
+    struct Drawn(Vec<Range<u32>>);
+
+    impl Raster for Drawn {
+        type Commands = ();
+
+        fn pipeline(&mut self, _: Pipeline) {}
+        fn group(&mut self, _: usize, _: Group) {}
+        fn data(&mut self, _: &[u8]) {}
+        fn vertices(&mut self, _: usize, _: Buffer, _: u64) {}
+        fn indices(&mut self, _: Buffer, _: u64, _: IndexFormat) {}
+        fn viewport(&mut self, _: Rect) {}
+        fn scissor(&mut self, _: Rect) {}
+        fn draw(&mut self, vertices: Range<u32>, _: Range<u32>) {
+            self.0.push(vertices)
+        }
+        fn draw_indexed(&mut self, _: Range<u32>, _: i32, _: Range<u32>) {}
+        fn draw_indirect(&mut self, _: Buffer, _: u64, _: u32) {}
+        fn draw_indexed_indirect(&mut self, _: Buffer, _: u64, _: u32) {}
+        fn end(self) {}
+    }
+
+    #[test]
+    fn a_lamp_draws_only_the_patches_in_its_reach_and_the_mesh_around_them() {
+        let mut buffers = Pool::<BufferKind, ()>::new(DeviceId::next());
+        let mut ground = |centre, radius, count| Ground {
+            centre,
+            radius,
+            mesh: (buffers.insert(()), count),
+        };
+        let land = [
+            ground(V::default(), 1., 3),
+            ground(X * 40., 1., 6),
+            ground(V::default(), f32::INFINITY, 9),
+        ];
+        let here = buffers.insert(());
+        let shapes = Shapes::default();
+        let still = Still::new(here, &land, &shapes, &[], V::default());
+        let lamp = Lamp {
+            at: Y,
+            radius: 3.,
+            tint: V::default(),
+            intensity: 1.,
+            spread: 0.,
+        };
+        let mut drawn = Drawn::default();
+        for face in 0..6 {
+            still.fill(&mut drawn, &light::face(&lamp, face), true)
+        }
+        let times = |count: u32| drawn.0.iter().filter(|v| v.end == count).count();
+        assert!(times(3) > 0);
+        assert_eq!([times(6), times(9)], [0, 6]);
     }
 
     #[test]

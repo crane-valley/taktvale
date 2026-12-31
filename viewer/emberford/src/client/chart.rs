@@ -75,6 +75,7 @@ impl Chart {
             mesh,
             models: flora::models(lean),
             rigs: vec![include_bytes!("../../art/bellback.tvr")],
+            ..Land::default()
         }
     }
 

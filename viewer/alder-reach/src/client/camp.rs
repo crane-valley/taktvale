@@ -479,7 +479,7 @@ impl play::Game for Village {
     const TITLE: &'static str = "Taktvale  |  Alder Reach";
 
     fn land(lean: bool) -> Land {
-        alder::build(lean).into()
+        alder::build(lean)
     }
     fn desk(&self) -> &Desk {
         &self.desk

@@ -226,11 +226,9 @@ fn four_builders_share_the_fair_and_finish_with_empty_outboxes() -> Result<()> {
 fn local_village_shader_covers_the_generated_materials() -> Result<()> {
     let village = fresh()?;
     let moving = props::compose(&village, Mode::Colour, true);
-    for data in [
-        &Village::land(false).mesh.data,
-        &village.props.page.data,
-        &moving.data,
-    ] {
+    let land = Village::land(false);
+    let patches = land.patches.iter().map(|p| &p.data);
+    for data in patches.chain([&land.mesh.data, &village.props.page.data, &moving.data]) {
         for vertex in data.as_chunks::<40>().0 {
             let tag = f32::from_ne_bytes(vertex[36..].try_into().unwrap());
             let known = !matches!(tag, 25. | 27. | 40. ..43.);
