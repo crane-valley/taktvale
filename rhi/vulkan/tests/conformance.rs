@@ -125,7 +125,7 @@ fn a_window_does_what_the_contract_says() {
 
     let config = window::Config {
         title: "taktvale-vulkan".into(),
-        size: [320, 240],
+        size: window::Size::Pixels([320, 240]),
         full: false,
         activate: false,
         assets: env::temp_dir(),

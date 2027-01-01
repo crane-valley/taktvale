@@ -47,7 +47,7 @@ fn the_shape_is_where_the_game_says() {
 fn the_game_goes_on_after_the_loss_of_its_device() {
     let config = window::Config {
         title: "first test".into(),
-        size: [320, 200],
+        size: window::Size::Pixels([320, 200]),
         full: false,
         activate: false,
         assets: PathBuf::new(),

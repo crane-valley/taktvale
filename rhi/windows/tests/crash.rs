@@ -73,10 +73,10 @@ fn a_child_ends_the_way_its_parent_asks() {
         }
         #[cfg(feature = "window")]
         "window" => {
-            use taktvale_windows::window::{Config, run};
+            use taktvale_windows::window::{Config, Size, run};
             let config = Config {
                 title: "taktvale crash test".into(),
-                size: [320, 200],
+                size: Size::Pixels([320, 200]),
                 full: false,
                 activate: false,
                 assets: folder.clone(),

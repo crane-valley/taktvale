@@ -11,7 +11,7 @@ use taktvale_client::{
     Client, Failure, Open, Screen, Wait,
     d3d12::Adapter,
     gpu::{Acquired, Format, Pace, SurfaceDesc},
-    windows::window::Config,
+    windows::window::{Config, Size},
 };
 use taktvale_view::{
     math::{Camera, V, View},
@@ -136,7 +136,7 @@ fn show(client: &mut Client, mesh: &Mesh) -> Result<()> {
 pub fn window(mesh: &Mesh) -> Result<()> {
     let config = Config {
         title: "Taktvale consumer".into(),
-        size: SIZE,
+        size: Size::Pixels(SIZE),
         full: false,
         activate: false,
         assets: Default::default(),
