@@ -134,7 +134,7 @@ mod tests {
     fn config() -> Config {
         Config {
             title: "taktvale client test".into(),
-            size: [320, 200],
+            size: window::Size::Pixels([320, 200]),
             full: false,
             activate: false,
             assets: std::env::temp_dir(),

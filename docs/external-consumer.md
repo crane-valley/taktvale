@@ -63,8 +63,9 @@ Save inside of the closure. When the player signs out or shuts Windows down,
 the game gets a stop and the window waits up to four seconds for the closure to
 return. Windows may end the process right after that, before `run` returns.
 
-`windows::window::scaled` turns a size at 96 DPI into the pixels of the primary
-monitor for `Config`. A window that does not fit on its monitor opens smaller.
+`windows::window::Size::Scaled` opens a window as large to the eye on every
+monitor, `Size::Pixels` at so many pixels. One that does not fit on its monitor
+opens smaller.
 The window shows the icon with the resource number 1 of your program. Without
 one it has the default icon of Windows.
 

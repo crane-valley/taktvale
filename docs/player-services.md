@@ -141,7 +141,7 @@ settings file belong to the game, see [player settings](adr/0004-player-settings
 | Key and pad bindings | [`Bindings`](../shell/src/bind.rs) for `Key` or `Button`, one table for each |
 | Names in the settings file | `name` and `named` of [`Key`](../shell/src/lib.rs) and [`Button`](../rhi/windows/src/player/pad.rs) |
 | Names in prompts | `Window::printed` for keys, `label` or `symbol` for buttons |
-| Size of the first window | `window::scaled` for `Config::size` |
+| Size of the first window | `Config::size` with `Size::Scaled` or `Size::Pixels` |
 | Full screen | `Config::full` at the start, `Window::set_full` later |
 | Mouse pointer | `Window::show_pointer` |
 | Frame limit | `Client::frame`, or [`Beat`](../shell/src/beat.rs) with the wait of `Shell::next` |
@@ -178,10 +178,11 @@ them out of the defaults. While both Shift keys are down, Windows tells
 nothing of the first one that goes up. Both count as held until the other
 one is up as well.
 
-`Config::size` is in pixels. `scaled([1280, 720])` gives 2560 by 1440 on a
-primary monitor with a scale of 200%, so that text stays readable. A window
-that does not fit on its monitor beside the taskbar opens smaller, with the
-same aspect. Take the size from `Event::Resized`. If the compatibility
+`Size::Scaled([1280, 720])` opens with 2560 by 1440 pixels on a monitor with
+a scale of 200%, so that text stays readable. Windows chooses the monitor, and
+it can be another one than the primary. `Size::Pixels` takes the numbers as they
+are. A window that does not fit on its monitor beside the taskbar opens smaller,
+with the same aspect. Take the size from `Event::Resized`. If the compatibility
 settings of the program override its DPI scaling, the window follows them.
 
 `set_full` covers the monitor that the window is on, without an exclusive

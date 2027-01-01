@@ -19,8 +19,7 @@ use windows::{
     Win32::{
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            BLACK_BRUSH, GetStockObject, HBRUSH, MONITOR_DEFAULTTONEAREST,
-            MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint, MonitorFromWindow,
+            BLACK_BRUSH, GetStockObject, HBRUSH, MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
         },
         System::{
             LibraryLoader::GetModuleHandleW,
@@ -33,8 +32,7 @@ use windows::{
         UI::{
             HiDpi::{
                 AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-                GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
-                SetProcessDpiAwarenessContext,
+                GetDpiForWindow, SetProcessDpiAwarenessContext,
             },
             Input::{
                 Ime::{HIMC, ImmAssociateContext},
@@ -63,14 +61,22 @@ const POINTER: u32 = WM_APP + 2;
 const PATIENCE: Duration = Duration::from_secs(4);
 const BUTTONS: u32 = MK_LBUTTON.0 | MK_RBUTTON.0 | MK_MBUTTON.0 | MK_XBUTTON1.0 | MK_XBUTTON2.0;
 
+/// Of the picture, at the start. A window that does not fit on its monitor beside
+/// the taskbar opens smaller, with the same aspect.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Size {
+    Pixels([u32; 2]),
+    /// In pixels at a scale of 100%. The window gets as many more as the monitor
+    /// on which it opens asks for.
+    Scaled([u32; 2]),
+}
+
 /// The window has the icon with the resource number 1 of the program, if there
 /// is one.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub title: String,
-    /// Of the picture, in pixels, see `scaled`. A window that does not fit on its
-    /// monitor beside the taskbar opens smaller, with the same aspect.
-    pub size: [u32; 2],
+    pub size: Size,
     pub full: bool,
     pub activate: bool,
     pub assets: PathBuf,
@@ -329,24 +335,6 @@ fn aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
-/// How many pixels a size at 96 DPI has on the primary monitor, for `Config`. If
-/// the window would not fit there, the size is smaller, with the same aspect.
-pub fn scaled(size: [u32; 2]) -> [u32; 2] {
-    aware();
-    let (mut dpi, mut same) = (USER_DEFAULT_SCREEN_DPI, 0);
-    // SAFETY: Both numbers outlive the call.
-    let monitor = unsafe {
-        let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let _ = GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-        primary
-    };
-    let size = fit::scale(size, dpi);
-    match (frame(dpi), full::screen(monitor)) {
-        (Ok(frame), Some(screen)) => fit::shrink(size, frame, screen.rcWork),
-        _ => size,
-    }
-}
-
 fn frame(dpi: u32) -> io::Result<[i32; 2]> {
     let mut around = RECT::default();
     // SAFETY: The rectangle outlives the call.
@@ -395,9 +383,14 @@ fn open(config: &Config, post: &Post) -> io::Result<Window<'static>> {
         )?;
         let mut now = RECT::default();
         GetWindowRect(raw, &mut now)?;
-        let frame = frame(GetDpiForWindow(raw))?;
+        let dpi = GetDpiForWindow(raw);
+        let frame = frame(dpi)?;
+        let size = match config.size {
+            Size::Pixels(size) => size,
+            Size::Scaled(size) => fit::scale(size, dpi),
+        };
         let screen = full::screen(MonitorFromWindow(raw, MONITOR_DEFAULTTONEAREST));
-        let size = screen.map_or(config.size, |s| fit::shrink(config.size, frame, s.rcWork));
+        let size = screen.map_or(size, |s| fit::shrink(size, frame, s.rcWork));
         let [w, h] = [size[0] as i32 + frame[0], size[1] as i32 + frame[1]];
         let at = [now.left, now.top];
         let [x, y] = screen.map_or(at, |s| fit::inside(at, [w, h], s.rcWork));
@@ -561,7 +554,7 @@ mod tests {
     fn config() -> Config {
         Config {
             title: "taktvale window test".into(),
-            size: [320, 200],
+            size: Size::Pixels([320, 200]),
             full: false,
             activate: false,
             assets: Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
@@ -987,7 +980,7 @@ mod tests {
     fn a_window_larger_than_its_monitor_opens_and_comes_back_inside() {
         let post = Post::new().unwrap();
         let config = Config {
-            size: [12000, 9000],
+            size: Size::Pixels([12000, 9000]),
             full: true,
             ..config()
         };
@@ -1001,16 +994,20 @@ mod tests {
     }
 
     #[test]
-    fn a_scaled_size_fits_on_the_monitor_with_its_frame() {
+    fn a_scaled_size_follows_the_monitor_of_the_window() {
+        aware();
         let post = Post::new().unwrap();
         let config = Config {
-            size: scaled([12000, 9000]),
+            size: Size::Scaled([320, 200]),
             ..config()
         };
         let window = open(&config, &post).unwrap();
         let _over = Over(window.handle, &post);
         let (.., inner) = state(window);
-        assert_eq!([inner.right, inner.bottom].map(|v| v as u32), config.size)
+        // SAFETY: The window belongs to this thread.
+        let dpi = unsafe { GetDpiForWindow(hwnd(window.handle)) };
+        let size = fit::scale([320, 200], dpi);
+        assert_eq!([inner.right, inner.bottom].map(|v| v as u32), size)
     }
 
     #[test]

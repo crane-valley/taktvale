@@ -101,7 +101,7 @@ fn play(client: &mut Client) -> Result<(), Failure> {
 fn main() -> Result<(), Failure> {
     let config = window::Config {
         title: "First".into(),
-        size: [960, 540],
+        size: window::Size::Scaled([960, 540]),
         full: false,
         activate: true,
         assets: PathBuf::new(),

@@ -18,7 +18,7 @@ use taktvale_client::{
     shell::{Button, input::Input},
     windows::{
         player::Activity,
-        window::{Config, Window, scaled},
+        window::{Config, Size, Window},
     },
 };
 
@@ -66,7 +66,7 @@ pub fn run<G: Game, T: Send>(
 ) -> Result<T> {
     let config = Config {
         title: G::TITLE.into(),
-        size: scaled([1280, 720]),
+        size: Size::Scaled([1280, 720]),
         full: g.desk().menu.borderless(),
         activate: !smoke,
         assets: PathBuf::new(),
